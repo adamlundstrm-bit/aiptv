@@ -214,7 +214,7 @@ fun HomeScreen() {
             Spacer(Modifier.height(18.dp))
         }
 
-        // IMDb topplista genom tiderna – bara filmer du har. Endast titlar med minst 50 000 IMDb-röster
+        // IMDb topplista genom tiderna – bara filmer du har. Endast titlar med minst 10 000 IMDb-röster
         // tas med, så att filmer med ett fåtal omdömen aldrig hamnar här. Saknas IMDb-betyget visas inte titeln.
         if (imdbTop.size >= 3) item {
             Row(Modifier.padding(start = 48.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -380,4 +380,4 @@ private fun SportNowCard(b: se.aiptv.tv.data.Broadcast) {
 }
 
 /** Minsta antal IMDb-röster för att en film ska räknas till topplistan. */
-private const val MIN_VOTES = 50_000
+private const val MIN_VOTES = 10_000
