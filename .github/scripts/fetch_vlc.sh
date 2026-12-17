@@ -6,7 +6,8 @@ v="${VLC_VERSION:-3.0.21}"
 tmp="${RUNNER_TEMP:-/tmp}/vlc-dl"
 rm -rf "$tmp" && mkdir -p "$tmp"
 curl -sSfL -o "$tmp/vlc.zip" "https://download.videolan.org/pub/videolan/vlc/$v/win64/vlc-$v-win64.zip"
-unzip -q "$tmp/vlc.zip" -d "$tmp"
+# Git Bash på Windows saknar unzip – där finns 7z.
+if command -v unzip >/dev/null; then unzip -q "$tmp/vlc.zip" -d "$tmp"; else 7z x -y -o"$tmp" "$tmp/vlc.zip" >/dev/null; fi
 src="$tmp/vlc-$v"
 dst=desktop/resources/windows/vlc
 rm -rf "$dst" && mkdir -p "$dst"
