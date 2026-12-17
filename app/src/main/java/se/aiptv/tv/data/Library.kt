@@ -167,8 +167,17 @@ object Library {
     fun isUhd(v: Vod): Boolean = UHD.containsMatchIn(v.name) || v.cats.any { c -> vod?.catById?.get(c)?.let { UHD.containsMatchIn(it.name) } == true }
 
     /** Språkprefix från titeln ("SE - …", "[SCA] …") eller från kategorin ("SE | Filmer"). */
-    private fun langOf(name: String, cats: List<String>, byId: Map<String, Category>?): String =
-        Category("", name).prefix.takeIf { it.isNotBlank() } ?: cats.firstNotNullOfOrNull { byId?.get(it)?.prefix?.takeIf { p -> p.isNotBlank() } } ?: ""
+    private fun langOf(name: String, cats: List<String>, byId: Map<String, Category>?): String {
+        val fromName = Category("", name).prefix
+        if (fromName.isNotBlank() && fromName !in QUALITY_PREFIX) return fromName
+        val cs = cats.mapNotNull { byId?.get(it) }
+        cs.firstNotNullOfOrNull { c -> c.prefix.takeIf { it.isNotBlank() && it !in QUALITY_PREFIX } }?.let { return it }
+        // Kategorier som börjar med kvaliteten ("4K-SE", "UHD | SWEDEN", "VOD 4K SE"): leta upp språket längre in i namnet.
+        cs.firstNotNullOfOrNull { c -> LANG_TOKEN.find(Dedupe.normSup(c.name))?.groupValues?.get(1)?.uppercase()?.let { Category.alias(it) } }?.let { return it }
+        return fromName
+    }
+    private val QUALITY_PREFIX = setOf("UHD", "FHD", "HD", "SD", "VOD", "MOVIE", "MOVIES", "FILM", "FILMER", "HEVC", "HDR")
+    private val LANG_TOKEN = Regex("(?<![A-Za-z])(SE|SWE|SWEDEN|SVERIGE|SVENSKA?|SCA|SCANDINAVIA|NORDIC|NORDEN|NO|NORGE|DK|DANMARK|FI|SUOMI)(?![A-Za-z])", RegexOption.IGNORE_CASE)
     fun vodLang(v: Vod) = langOf(v.name, v.cats, vod?.catById)
     fun seriesLang(s: Series) = langOf(s.name, s.cats, series?.catById)
 
@@ -187,6 +196,17 @@ object Library {
     }
 
     fun versionLabel(v: Vod): String = vodLang(v).ifBlank { "Okänt språk" } + " · " + if (isUhd(v)) "4K" else "HD"
+
+    /** Kategorin filmen ligger i hos leverantören, t.ex. "SE-4K" eller "SE | Filmer". Tom om den saknas. */
+    fun vodCatName(v: Vod): String = v.cats.firstNotNullOfOrNull { vod?.catById?.get(it)?.name }?.let { Dedupe.normSup(it).trim().replace(Regex("\\s+"), " ") } ?: ""
+
+    /** Namnet på källan i väljaren: leverantörens kategori, med 4K/HD tillagt om kategorin inte redan säger det. */
+    fun sourceLabel(v: Vod): String {
+        val cat = vodCatName(v)
+        if (cat.isBlank()) return versionLabel(v)
+        return if (UHD.containsMatchIn(cat) || Regex("(?<![A-Za-z])(FHD|HD|SD)(?![A-Za-z])", RegexOption.IGNORE_CASE).containsMatchIn(cat)) cat
+        else cat + " · " + if (isUhd(v)) "4K" else "HD"
+    }
 
     fun vodAllowed(v: Vod): Boolean = vod?.let { allowed(v.cats, it.cats) } ?: true
 
