@@ -211,11 +211,9 @@ fun TopBar(@Suppress("UNUSED_PARAMETER") rev: Int) {
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TabIcon(Nav.tab == Tab.Settings, { Nav.tab = Tab.Settings }) { c -> Icon(Icons.Filled.Settings, "Inställningar", tint = c, modifier = Modifier.size(18.dp)) }
-            Focusable(onClick = { Nav.push(Route.Who) }, shape = CircleShape, scale = 1.1f) {
-                Box(Modifier.size(30.dp).background(viewerColor(Store.viewer.color)), contentAlignment = Alignment.Center) {
-                    Text(Store.viewer.name.take(1).uppercase(), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
+            // Läs profilen här (inte inne i knappen) så att ikonen ritas om direkt när man byter profil.
+            val v = Store.viewer
+            ProfileButton(v.id, v.name, v.color, v.icon)
         }
     }
 }
@@ -236,6 +234,30 @@ private fun TabIcon(selected: Boolean, onClick: () -> Unit, icon: @Composable (C
         Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) { icon(if (f) Color(0xFF0A0B0F) else C.Muted) }
     }
 }
+
+@Composable
+private fun ProfileButton(@Suppress("UNUSED_PARAMETER") id: String, name: String, color: Int, icon: String) {
+    Focusable(onClick = { Nav.push(Route.Who) }, shape = RoundedCornerShape(24.dp), scale = 1.06f, border = false,
+        bg = Color.Transparent, focusedBg = C.Text, focusDown = TopBarDown.target) { f ->
+        Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            ProfileAvatar(name, color, icon, 30.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = if (f) Color(0xFF0A0B0F) else C.Muted)
+        }
+    }
+}
+
+/** Profilens rund-ikon: vald symbol (emoji) eller första bokstaven, på profilens färg. */
+@Composable
+fun ProfileAvatar(name: String, color: Int, icon: String, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(viewerColor(color)), contentAlignment = Alignment.Center) {
+        if (icon.isNotBlank()) Text(icon, fontSize = (size.value * 0.5f).sp)
+        else Text(name.take(1).uppercase(), fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+    }
+}
+
+/** Symboler man kan välja som profilbild. */
+val ProfileIcons = listOf("", "😀", "😎", "🦊", "🐼", "🐱", "🐶", "🦁", "🐸", "🦄", "🚀", "⚽", "🏒", "🎮", "🎬", "⭐")
 
 fun viewerColor(i: Int): Color = listOf(Color(0xFF3A6EA5), Color(0xFFB4547A), Color(0xFF3F8F6B), Color(0xFFC9852A), Color(0xFF6B4FB0), Color(0xFF8E5A4F))[((i % 6) + 6) % 6]
 
