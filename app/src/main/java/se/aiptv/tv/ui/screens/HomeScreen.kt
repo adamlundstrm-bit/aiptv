@@ -110,7 +110,10 @@ fun HomeScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
         // Står man i toppkortet rullar sidan alltid hela vägen upp, så att hela kortet syns.
-        item { HeroCarousel(heroes, playFr, onFocus = { scope.launch { listState.animateScrollToItem(0) } }) }
+        item { HeroCarousel(heroes, playFr, onFocus = {
+            // TV:n rullar själv för att visa knappen – vänta tills det är klart och lägg sidan exakt överst.
+            scope.launch { delay(60); listState.scrollToItem(0); delay(250); if (listState.firstVisibleItemScrollOffset != 0 || listState.firstVisibleItemIndex != 0) listState.scrollToItem(0) }
+        }) }
 
         // Sport just nu: pågående sändningar på (svenska) sportkanaler – dina lag först.
         val nowMs = System.currentTimeMillis()
@@ -317,17 +320,17 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
     val h = items.getOrNull(idx)
     var meta by remember(h) { mutableStateOf<Meta?>(null) }
     LaunchedEffect(h) { h?.let { meta = MetaRepo.get(if (it.series != null) "tv" else "movie", it.title, it.year, it.tmdbId) } }
-    Box(Modifier.fillMaxWidth().height(420.dp)) {
+    Box(Modifier.fillMaxWidth().height(460.dp)) {
         Crossfade(targetState = h?.backdrop ?: meta?.backdrop ?: h?.vod?.logo ?: h?.series?.cover, animationSpec = tween(700), label = "hero") { bg ->
             if (bg != null) AsyncImage(bg, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 470f)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 520f)))
         if (h == null) { Placeholder("Laddar…", Modifier.align(Alignment.Center)); return@Box }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 24.dp).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(listOfNotNull(h.label, meta?.genres?.split(", ")?.firstOrNull()?.uppercase(), h.year.ifBlank { null }).joinToString(" · "),
                 color = C.Accent, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-            Text(meta?.title?.ifBlank { null } ?: h.title, style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(meta?.title?.ifBlank { null } ?: h.title, style = MaterialTheme.typography.displayLarge.copy(fontSize = 40.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Imdb.rating(meta?.imdbId)?.let { (r, v) -> ImdbBadge(r, v) }
                 meta?.runtime?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Muted, fontSize = 13.sp) }
