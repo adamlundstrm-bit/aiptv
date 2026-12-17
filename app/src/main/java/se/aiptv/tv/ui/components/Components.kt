@@ -1,5 +1,11 @@
 package se.aiptv.tv.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -179,14 +185,18 @@ fun Tag(text: String, color: Color = C.Text.copy(alpha = 0.16f), textColor: Colo
 }
 
 /** Affisch 2:3 med bild, platshållare med titel, förloppsstapel och "sedd"-markering. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     title: String, image: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 140.dp,
     subtitle: String? = null, progress: Float? = null, watched: Boolean = false, onLongClick: (() -> Unit)? = null, onFocus: (() -> Unit)? = null,
     badge: String? = null, badgeColor: Color = Color(0xFFF5A524),
 ) {
-    Column(modifier.width(width)) {
-        Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = onFocus, modifier = Modifier.width(width).height(width * 1.5f), shape = RoundedCornerShape(12.dp), bg = C.Panel2) {
+    // Hela kortet (omslag + titel + år) rullas in i bild när det markeras – inte bara omslaget.
+    val biv = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    Column(modifier.width(width).bringIntoViewRequester(biv)) {
+        Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = { scope.launch { delay(30); biv.bringIntoView() }; onFocus?.invoke() }, modifier = Modifier.width(width).height(width * 1.5f), shape = RoundedCornerShape(12.dp), bg = C.Panel2) {
             Text(title, Modifier.align(Alignment.Center).padding(10.dp), color = C.Faint, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 4)
             if (!image.isNullOrBlank()) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (progress != null) ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp))
@@ -203,6 +213,7 @@ fun PosterCard(
 }
 
 /** Liggande kort 16:9 (Fortsätt titta, kanaler, matcher). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WideCard(
     title: String, image: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 220.dp,
@@ -210,8 +221,10 @@ fun WideCard(
     fallback: Brush = Brush.linearGradient(listOf(Color(0xFF26324A), Color(0xFF151A24))), imageFit: ContentScale = ContentScale.Crop,
     onLongClick: (() -> Unit)? = null,
 ) {
-    Column(modifier.width(width)) {
-        Focusable(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(width).height(width * 9f / 16f), shape = RoundedCornerShape(12.dp)) {
+    val biv = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    Column(modifier.width(width).bringIntoViewRequester(biv)) {
+        Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = { scope.launch { delay(30); biv.bringIntoView() } }, modifier = Modifier.width(width).height(width * 9f / 16f), shape = RoundedCornerShape(12.dp)) {
             Box(Modifier.fillMaxSize().background(fallback))
             if (!image.isNullOrBlank()) AsyncImage(model = image, contentDescription = null, contentScale = imageFit,
                 modifier = Modifier.fillMaxSize().padding(if (imageFit == ContentScale.Fit) 22.dp else 0.dp))
