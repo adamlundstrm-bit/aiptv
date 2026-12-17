@@ -53,7 +53,27 @@ object DataFeed {
                 val p: JSONObject = pages.optJSONObject(name) ?: continue
                 File(dir, "$name.json").writeText(p.toString())
             }
+            meta()
             marker.writeText(gen.toString()); marker.setLastModified(System.currentTimeMillis())
+        } catch (e: Exception) { Log.e(e) }
+    }
+
+    /**
+     * Filmfakta (beskrivning, bilder, skådespelare, trailer) för allt i topplistorna och trenderna, så att
+     * toppkortet och filmsidorna visas direkt utan att TV:n frågar TMDB om varje titel.
+     */
+    private suspend fun meta() {
+        val b = base ?: return
+        try {
+            val gz = File(Net.cacheDir, "meta_feed.json.gz")
+            Net.download(b + "meta.json.gz", gz)
+            val text = try { GZIPInputStream(gz.inputStream().buffered(1 shl 16)).bufferedReader().readText() } finally { gz.delete() }
+            val items = JSONObject(text).optJSONObject("items") ?: return
+            for (key in items.keys()) {
+                if (!key.matches(Regex("(movie|tv):\\d+"))) continue
+                val o = items.optJSONObject(key) ?: continue
+                MetaRepo.cacheFile(key).writeText(o.toString())
+            }
         } catch (e: Exception) { Log.e(e) }
     }
 }
