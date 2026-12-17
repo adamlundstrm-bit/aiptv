@@ -16,6 +16,9 @@ class LiveLib(val cats: List<Category>, val channels: List<Channel>) {
 }
 class VodLib(val cats: List<Category>, val items: List<Vod>) {
     val byId = items.associateBy { it.id }
+    val catById = cats.associateBy { it.id }
+    /** Alla versioner av samma film (SE, SCA, 4K, HD …) grupperade på rensad titel. */
+    val byTitle: Map<String, List<Vod>> = items.groupBy { MetaRepo.cleanTitle(it.name).lowercase() }
     // Räknas ut en gång vid inläsning (i bakgrunden) – inte varje gång skärmen ritas.
     private val rank = cats.withIndex().associate { it.value.id to it.index }
     val preferred: List<Vod> = items.sortedWith(compareBy<Vod> { it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999 }.thenByDescending { it.added }).take(600)
@@ -30,6 +33,7 @@ class VodLib(val cats: List<Category>, val items: List<Vod>) {
 }
 class SeriesLib(val cats: List<Category>, val items: List<Series>) {
     val byId = items.associateBy { it.id }
+    val catById = cats.associateBy { it.id }
     private val rank = cats.withIndex().associate { it.value.id to it.index }
     val preferred: List<Series> = items.sortedWith(compareBy<Series> { it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999 }.thenByDescending { it.added }).take(600)
     val newest: List<Series> = items.sortedByDescending { it.added }.take(600)
@@ -152,6 +156,32 @@ object Library {
     @Volatile private var sweCache: Pair<LiveLib, Set<String>>? = null
     /** Har leverantören några svenska kategorier alls? Annars filtreras inget bort. */
     fun hasSwedish(): Boolean = live?.cats?.any { it.swedish } ?: false
+
+    // ---------- Språkversioner: bara svenska/skandinaviska ----------
+    private val UHD = Regex("(?<![a-z0-9])(4k|uhd|2160p?)(?![a-z0-9])", RegexOption.IGNORE_CASE)
+    fun isUhd(v: Vod): Boolean = UHD.containsMatchIn(v.name) || v.cats.any { c -> vod?.catById?.get(c)?.let { UHD.containsMatchIn(it.name) } == true }
+
+    /** Språkprefix från titeln ("SE - …", "[SCA] …") eller från kategorin ("SE | Filmer"). */
+    private fun langOf(name: String, cats: List<String>, byId: Map<String, Category>?): String =
+        Category("", name).prefix.takeIf { it.isNotBlank() } ?: cats.firstNotNullOfOrNull { byId?.get(it)?.prefix?.takeIf { p -> p.isNotBlank() } } ?: ""
+    fun vodLang(v: Vod) = langOf(v.name, v.cats, vod?.catById)
+    fun seriesLang(s: Series) = langOf(s.name, s.cats, series?.catById)
+
+    /** 0 = SE, 1 = SCA/Norden, 2 = NO/DK/FI, 9 = annat (t.ex. PL) – som inte ska väljas. */
+    fun nordicRank(lang: String): Int = when (lang) { "SE" -> 0; "SCA", "NORDIC" -> 1; "NO", "DK", "FI" -> 2; else -> 9 }
+
+    /** Svenska/skandinaviska versioner av filmen, SE först, HD före 4K. Bara filmen själv om inga finns. */
+    fun versionsOf(v: Vod): List<Vod> {
+        val l = vod ?: return listOf(v)
+        val yr = v.year.toIntOrNull()
+        val all = (l.byTitle[MetaRepo.cleanTitle(v.name).lowercase()] ?: listOf(v)).filter { o ->
+            val oy = o.year.toIntOrNull(); yr == null || oy == null || kotlin.math.abs(oy - yr) <= 1
+        }
+        val nordic = all.filter { nordicRank(vodLang(it)) < 9 && allowed(it.cats, l.cats) }
+        return nordic.ifEmpty { listOf(v) }.sortedWith(compareBy<Vod>({ nordicRank(vodLang(it)) }, { if (isUhd(it)) 1 else 0 })).distinctBy { it.id }
+    }
+
+    fun versionLabel(v: Vod): String = vodLang(v).ifBlank { "Okänt språk" } + " · " + if (isUhd(v)) "4K" else "HD"
 
     fun vodAllowed(v: Vod): Boolean = vod?.let { allowed(v.cats, it.cats) } ?: true
 

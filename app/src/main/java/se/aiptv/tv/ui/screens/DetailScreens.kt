@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.data.Library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,6 +117,10 @@ fun MovieDetailScreen(v: Vod) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
     val fav = Actions.isFav("vod", v.id.toString())
+    // Versioner av filmen: bara SE/SCA (HD eller 4K). Startar på den svenska om den man klickade på är på annat språk.
+    val versions = remember(v.id, Library.vod) { Library.versionsOf(v) }
+    var chosen by remember(v.id) { mutableStateOf(versions.firstOrNull { it.id == v.id } ?: versions.first()) }
+    val playExt = if (chosen.id == v.id) ext else chosen.ext
     val plot = meta?.overview?.ifBlank { null } ?: i?.optString("plot")?.ifBlank { null } ?: i?.optString("description") ?: ""
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
@@ -130,12 +135,18 @@ fun MovieDetailScreen(v: Vod) {
                     if (!director.isNullOrBlank()) Text("Regi: $director", fontSize = 13.sp, color = C.Muted)
                     if (!MetaRepo.hasTmdb) Text("Tips: lägg in en gratis TMDB-nyckel under Inställningar för bilder, beskrivning och skådespelare.", fontSize = 12.sp, color = C.Faint)
                     Spacer(Modifier.height(4.dp))
+                    if (versions.size > 1) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Version:", fontSize = 13.sp, color = C.Muted)
+                        versions.forEach { ver -> se.aiptv.tv.ui.components.Chip(Library.versionLabel(ver), chosen.id == ver.id, { chosen = ver }) }
+                    }
+                    val cr = Store.d.resume["m${chosen.id}"] ?: r
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (r != null) {
-                            PillButton("Fortsätt från " + se.aiptv.tv.player.Player.fmt((r.t * 1000).toLong()), { Actions.playMovie(v, ext, false, meta?.backdrop) }, primary = true, focusRequester = fr,
+                        if (cr != null) {
+                            PillButton("Fortsätt från " + se.aiptv.tv.player.Player.fmt((cr.t * 1000).toLong()) + if (versions.size > 1) " · " + Library.versionLabel(chosen) else "",
+                                { Actions.playMovie(chosen, playExt, false, meta?.backdrop) }, primary = true, focusRequester = fr,
                                 leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
-                            PillButton("Från början", { Actions.playMovie(v, ext, true, meta?.backdrop) })
-                        } else PillButton("Spela", { Actions.playMovie(v, ext, true, meta?.backdrop) }, primary = true, focusRequester = fr,
+                            PillButton("Från början", { Actions.playMovie(chosen, playExt, true, meta?.backdrop) })
+                        } else PillButton("Spela" + if (versions.size > 1) " · " + Library.versionLabel(chosen) else "", { Actions.playMovie(chosen, playExt, true, meta?.backdrop) }, primary = true, focusRequester = fr,
                             leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
                         PillButton(if (fav) "★ Favorit" else "☆ Favorit", { Toast.show(if (Actions.toggleFav("vod", v.id.toString())) "Tillagd i favoriter" else "Borttagen från favoriter") })
                         if (r != null || "m${v.id}" in Store.d.watched) PillButton("Markera osedd", { Store.edit { Store.d.resume.remove("m${v.id}"); Store.d.watched.remove("m${v.id}") } })

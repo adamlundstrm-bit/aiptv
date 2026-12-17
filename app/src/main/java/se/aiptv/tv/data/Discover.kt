@@ -61,8 +61,14 @@ object Discover {
             val sById = ser?.items?.filter { !it.tmdb.isNullOrBlank() }?.associateBy { it.tmdb!! } ?: emptyMap()
             val vByT = HashMap<String, MutableList<Vod>>().also { m -> vod?.items?.forEach { m.getOrPut(key(it.name)) { mutableListOf() }.add(it) } }
             val sByT = HashMap<String, MutableList<Series>>().also { m -> ser?.items?.forEach { m.getOrPut(key(it.name)) { mutableListOf() }.add(it) } }
-            fun <T> pick(c: List<T>?, year: String, y: (T) -> String): T? {
-                if (c.isNullOrEmpty()) return null
+            fun <T> pick(c0: List<T>?, year: String, y: (T) -> String): T? {
+                if (c0.isNullOrEmpty()) return null
+                // Bara svenska/skandinaviska versioner (SE före SCA, HD före 4K) – aldrig t.ex. polska.
+                val c = c0.mapNotNull { x ->
+                    val r = when (x) { is Vod -> Library.nordicRank(Library.vodLang(x)) * 2 + (if (Library.isUhd(x)) 1 else 0); is Series -> Library.nordicRank(Library.seriesLang(x)) * 2; else -> 0 }
+                    if (r >= 18) null else x to r
+                }.sortedBy { it.second }.map { it.first }
+                if (c.isEmpty()) return null
                 val yi = year.toIntOrNull() ?: return c.first()
                 return c.firstOrNull { y(it).toIntOrNull()?.let { v -> kotlin.math.abs(v - yi) <= 1 } ?: false } ?: c.firstOrNull { y(it).isBlank() }
                     ?: if (c.size == 1) c.first() else null
@@ -76,8 +82,8 @@ object Discover {
                     val orig = o.optString(if (kind == "movie") "original_title" else "original_name")
                     val year = o.optString(if (kind == "movie") "release_date" else "first_air_date").take(4)
                     var v: Vod? = null; var s: Series? = null
-                    if (kind == "movie") v = vById[id.toString()] ?: pick(vByT[key(title)] ?: vByT[key(orig)], year) { it.year }
-                    else s = sById[id.toString()] ?: pick(sByT[key(title)] ?: sByT[key(orig)], year) { it.year }
+                    if (kind == "movie") v = pick(listOfNotNull(vById[id.toString()]) + (vByT[key(title)] ?: vByT[key(orig)] ?: emptyList()), year) { it.year }
+                    else s = pick(listOfNotNull(sById[id.toString()]) + (sByT[key(title)] ?: sByT[key(orig)] ?: emptyList()), year) { it.year }
                     if (v == null && s == null) continue
                     if (v != null && !Library.vodAllowed(v)) continue
                     fun img(k: String, size: String) = o.optString(k).takeIf { it.isNotBlank() && it != "null" }?.let { IMG + size + it }
