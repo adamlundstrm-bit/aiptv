@@ -1,0 +1,54 @@
+AIP TV för Google TV (TCL m.fl.)
+================================
+
+Hela guiden steg för steg finns i dokumentet "Installera AIP TV på TV:n".
+
+KORT VERSION
+1. Kör "Hämta typsnitt.bat" en gång (hämtar typsnittet Inter – valfritt men snyggare).
+2. Android Studio: File → Open → välj den här mappen. Vänta på "Gradle sync".
+   Föreslår Android Studio att uppgradera Gradle/AGP: tacka ja.
+3. Parkoppla TV:n (Device Manager → Pair devices using Wi-Fi) och tryck Run (▶).
+4. På TV:n: skanna QR-koden med mobilen och fyll i ditt IPTV-konto.
+(Det här är för att testa. Versionen som ska användas på riktigt installeras från GitHub, se nedan.)
+
+DET HÄR FINNS I APPEN
+- Startsida i Apple TV-stil: utvald film, Fortsätt titta, dina lag och serier, favoritkanaler, nya filmer och serier
+- Live-TV: kategorier med SE och SCA först, kanaler med vad som går nu, programguide och "spela från början" (catch-up)
+- Dubbletter av samma kanal slås ihop; bästa kvaliteten spelas och appen byter själv till reservkälla om en strejkar
+- Inbyggd VLC: alla format, text-TV- och DVB-undertexter väljs automatiskt på svenska (som på TV:n), ljudspår
+- Mini-guide i spelaren (pil upp/ner), sifferzapp, kanal +/−, förra kanalen, sovtimer, bild-i-bild med Hem-knappen
+- Filmer och serier: IMDb-betyg, beskrivning, skådespelare med bilder (TMDB), fortsätt där du var, nästa avsnitt
+- Sport: följ lag (SHL, HockeyAllsvenskan, NHL) med tabell och matcher, Formel 1 med kalender och ställning,
+  MotoGP, WEC, WRC m.fl. via programguiden. Påminnelser som byter kanal. Spoilerfritt läge.
+- Profiler ("Vem tittar?") med barnprofil och PIN-kod
+- "Fortsätt titta" syns på Google TV:s startsida
+- Automatiska uppdateringar via GitHub (se nedan)
+
+FJÄRRKONTROLLEN I SPELAREN
+OK            visa kontroller          Pil upp/ner   kanallista (live)
+Pil vänster/höger  spola 10 s (film)   Kanal +/−     byt kanal
+Siffror       gå till kanalnummer      Undertext-knapp  undertextmeny
+Håll in OK på en kanal i listorna = välj källa
+
+AUTOMATISKA UPPDATERINGAR (GitHub)
+Varje gång du skickar en ändring till GitHub bygger GitHub appen och lägger ut den.
+Alla TV:ar visar "Uppdatering körs" nästa gång appen startas (eller inom 3 timmar)
+och installerar den nya versionen själva. Versionsnumret sköts automatiskt.
+
+Engångsinställning:
+1. Kör "Skapa signeringsnyckel.bat" och spara aiptv-release.jks på ett säkert ställe.
+2. Skapa ett PUBLIKT repo på github.com (t.ex. aiptv) och lägg upp hela mappen
+   (enklast med GitHub Desktop: File → Add local repository → Publish repository,
+   bocka UR "Keep this code private").
+3. I repot: Settings → Secrets and variables → Actions → New repository secret:
+   KEYSTORE_BASE64 och KEYSTORE_PASSWORD (se fönstret från steg 1).
+4. Fliken Actions → "Bygg och publicera AIP TV" → Run workflow. Efter ca 5 min finns
+   aiptv.apk under Releases.
+5. Installera på TV:n med Downloader och länken
+   https://github.com/DITT-NAMN/aiptv/releases/latest/download/aiptv.apk
+
+Obs: en version som körts från Android Studio (Run) är en testversion och uppdaterar sig inte.
+Vill du pusha utan att skicka ut en uppdatering: skriv [skip ci] i commit-meddelandet.
+
+OM NÅGOT KRÅNGLAR
+Kopiera texten i Android Studios Build-fönster och skicka till Claude.

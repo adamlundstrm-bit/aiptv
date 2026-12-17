@@ -1,0 +1,416 @@
+package se.aiptv.tv.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IMedia
+import org.videolan.libvlc.util.VLCVideoLayout
+import se.aiptv.tv.data.Channel
+import se.aiptv.tv.data.Log
+import se.aiptv.tv.data.SrcStat
+import se.aiptv.tv.data.Store
+import se.aiptv.tv.data.USER_AGENT
+
+class PlayRequest(
+    val kind: String,                 // "live", "movie", "series"
+    val title: String,
+    var sub: String = "",
+    val urls: List<String>,           // samma kanal i flera kvaliteter, bästa först
+    val streamIds: List<Int> = emptyList(),
+    val startAt: Double = 0.0,        // sekunder
+    val rkey: String = "",            // nyckel för "fortsätt titta"
+    val subKey: String = "",          // nyckel för sparat undertextval
+    val channel: Channel? = null,
+    val image: String? = null,
+    val next: (() -> Unit)? = null,   // nästa avsnitt
+    val timeshift: Boolean = false,   // catch-up: inspelad sändning
+    val favKey: String = "",
+    val favType: String = "",
+) { val live get() = kind == "live" && !timeshift }
+
+enum class Msg { None, Loading, Info, Error, Countdown, Finished }
+
+class Track(val id: Int, val name: String, val info: String)
+
+/** VLC-spelaren. En instans för hela appen. */
+object Player {
+    private lateinit var vlc: LibVLC
+    lateinit var mp: MediaPlayer; private set
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var watchdog: Job? = null
+    private val subJobs = mutableListOf<Job>()
+
+    var req by mutableStateOf<PlayRequest?>(null); private set
+    var msg by mutableStateOf(Msg.None); private set
+    var msgText by mutableStateOf(""); private set
+    var timeMs by mutableLongStateOf(0L); private set
+    var lengthMs by mutableLongStateOf(0L); private set
+    var paused by mutableStateOf(false); private set
+    var srcIdx by mutableIntStateOf(0); private set
+    var buffering by mutableFloatStateOf(100f); private set
+    var osd by mutableStateOf<String?>(null); private set
+    var countdown by mutableIntStateOf(0); private set
+
+    /** Anropas av appen för att spara "fortsätt titta". */
+    var onProgress: ((PlayRequest, Double, Double) -> Unit)? = null
+    var onEnded: ((PlayRequest) -> Unit)? = null
+
+    private var started = false
+    private var retries = 0
+    private var stall = 0
+    private var lastTime = -1L
+    private var playStart = 0L
+    private var startedAt = 0L
+    private var lastSwitch = 0L
+    private var lastProgress = 0L
+    private var userSub = false
+    private var reconnecting = false
+    private var osdJob: Job? = null
+    private var cdJob: Job? = null
+
+    fun init(ctx: Context) {
+        if (::vlc.isInitialized) return
+        vlc = LibVLC(ctx.applicationContext, arrayListOf("--http-reconnect", "--no-stats"))
+        mp = MediaPlayer(vlc)
+        mp.setEventListener { e ->
+            when (e.type) {
+                MediaPlayer.Event.Playing -> onPlaying()
+                MediaPlayer.Event.Paused -> { paused = true; saveProgress(true) }
+                MediaPlayer.Event.EndReached -> onEndOrError(false)
+                MediaPlayer.Event.EncounteredError -> onEndOrError(true)
+                MediaPlayer.Event.Buffering -> onBuffering(e.buffering)
+                MediaPlayer.Event.ESAdded -> scheduleSubs(400)
+                MediaPlayer.Event.TimeChanged -> { timeMs = e.timeChanged; tickProgress() }
+                MediaPlayer.Event.LengthChanged -> lengthMs = e.lengthChanged
+            }
+        }
+    }
+
+    fun attach(layout: VLCVideoLayout) {
+        try { mp.attachViews(layout, null, true, false) } catch (e: Exception) { Log.e(e) }
+    }
+
+    fun detach() {
+        try { mp.detachViews() } catch (e: Exception) { Log.e(e) }
+    }
+
+    // ---------- Uppspelning ----------
+    fun play(r: PlayRequest) {
+        saveProgress(true)
+        cdJob?.cancel(); countdown = 0
+        req = r
+        srcIdx = 0; retries = 0; reconnecting = false
+        timeMs = 0; lengthMs = 0; paused = false
+        setMsg(Msg.Loading, "Laddar…")
+        start(r.startAt)
+        startWatchdog()
+    }
+
+    private fun start(startAt: Double) {
+        val r = req ?: return
+        started = false; stall = 0; lastTime = -1; reconnecting = false; userSub = false
+        playStart = System.currentTimeMillis()
+        subJobs.forEach { it.cancel() }; subJobs.clear()
+        val url = r.urls.getOrNull(srcIdx) ?: r.urls.first()
+        try {
+            val m = Media(vlc, Uri.parse(url))
+            m.setHWDecoderEnabled(true, false)
+            m.addOption(":network-caching=" + if (r.live) Store.settings.liveCaching else 3000)
+            m.addOption(":http-user-agent=$USER_AGENT")
+            m.addOption(":http-reconnect")
+            if (startAt > 1) m.addOption(":start-time=" + String.format(java.util.Locale.US, "%.1f", startAt))
+            mp.media = m
+            m.release()
+            mp.play()
+        } catch (e: Exception) {
+            Log.e(e); setMsg(Msg.Error, "Det gick inte att starta uppspelningen.")
+        }
+    }
+
+    fun stop() {
+        saveProgress(true)
+        cdJob?.cancel(); countdown = 0
+        watchdog?.cancel()
+        subJobs.forEach { it.cancel() }; subJobs.clear()
+        req = null
+        try { mp.stop() } catch (e: Exception) { Log.e(e) }
+        setMsg(Msg.None, "")
+    }
+
+    fun togglePause() {
+        val r = req ?: return
+        if (msg == Msg.Error) { retry(); return }
+        if (mp.isPlaying) mp.pause() else { mp.play(); paused = false }
+        if (!r.live) showOsd(if (mp.isPlaying) "Paus" else "Spelar")
+    }
+
+    fun seek(sec: Int) {
+        val r = req ?: return
+        if (r.live) return
+        val len = mp.length
+        var t = (mp.time + sec * 1000L).coerceAtLeast(0)
+        if (len > 0) t = t.coerceAtMost(len - 2000)
+        mp.setTime(t)
+        timeMs = t
+        showOsd((if (sec > 0) "+" else "−") + kotlin.math.abs(sec) + " s   " + fmt(t))
+    }
+
+    fun seekTo(fraction: Float) {
+        val len = mp.length
+        if (len > 0) { val t = (len * fraction).toLong(); mp.setTime(t); timeMs = t }
+    }
+
+    fun retry() {
+        val r = req ?: return
+        retries = 0
+        setMsg(Msg.Loading, "Laddar…")
+        start(if (r.live) 0.0 else timeMs / 1000.0)
+    }
+
+    private fun onPlaying() {
+        if (req == null) return
+        started = true
+        paused = false
+        startedAt = System.currentTimeMillis()
+        if (msg == Msg.Loading || msg == Msg.Info) setMsg(Msg.None, "")
+        // Undertextspåren (text-TV/DVB) dyker ofta upp en stund efter bilden – kolla flera gånger.
+        listOf(300L, 1500L, 4000L, 9000L).forEach { scheduleSubs(it) }
+        if (req?.live == true) measureSize(0)
+    }
+
+    private fun onBuffering(cache: Float) {
+        buffering = cache
+        if (req == null) return
+        if (cache < 100f) {
+            if (msg == Msg.None || msg == Msg.Info || msg == Msg.Loading)
+                setMsg(if (started) Msg.Info else Msg.Loading, (if (started) "Buffrar… " else "Laddar… ") + cache.toInt() + " %")
+        } else if (msg == Msg.Info || (started && msg == Msg.Loading)) setMsg(Msg.None, "")
+    }
+
+    private fun onEndOrError(error: Boolean) {
+        val r = req ?: return
+        if (r.live) {
+            if (!started && tryNextSource()) return
+            reconnect(); return
+        }
+        if (error) { setMsg(Msg.Error, "Det gick inte att spela upp. Filen kan saknas på servern just nu."); return }
+        saveProgress(true, ended = true)
+        onEnded?.invoke(r)
+        if (r.next != null && Store.settings.autoNext) startCountdown(r.next) else setMsg(Msg.Finished, "Slut.")
+    }
+
+    private fun startCountdown(next: () -> Unit) {
+        cdJob?.cancel()
+        cdJob = scope.launch {
+            for (n in 8 downTo 1) { countdown = n; setMsg(Msg.Countdown, "Nästa avsnitt startar om $n s"); delay(1000) }
+            countdown = 0; setMsg(Msg.None, ""); next()
+        }
+    }
+
+    fun cancelCountdown() { cdJob?.cancel(); countdown = 0; setMsg(Msg.Finished, "Slut.") }
+    fun playNextNow() { val n = req?.next ?: return; cdJob?.cancel(); countdown = 0; n() }
+
+    // ---------- Reservkällor och återanslutning ----------
+    private fun tryNextSource(): Boolean {
+        val r = req ?: return false
+        if (!r.live) return false
+        if (System.currentTimeMillis() - lastSwitch < 2000) return true // fel + slut kommer ofta i par
+        if (srcIdx + 1 >= r.urls.size) return false
+        lastSwitch = System.currentTimeMillis()
+        statFor(srcIdx)?.let { st ->
+            st.fails = (if (System.currentTimeMillis() - st.at < 3 * 86_400_000L) st.fails else 0) + 1
+            st.at = System.currentTimeMillis()
+            Store.touch()
+        }
+        srcIdx++
+        showOsd("Bytte till reservkälla")
+        setMsg(Msg.Loading, "Byter till reservkälla…")
+        start(0.0)
+        return true
+    }
+
+    private fun reconnect() {
+        val r = req ?: return
+        if (reconnecting) return
+        retries++
+        if (r.live && retries >= 3 && tryNextSource()) { retries = 0; return }
+        if (retries > 8) {
+            setMsg(Msg.Error, "Strömmen bröts flera gånger i rad. Kanalen kan vara nere just nu.")
+            try { mp.stop() } catch (_: Exception) {}
+            return
+        }
+        reconnecting = true
+        setMsg(Msg.Loading, if (started) "Återansluter…" else "Försöker igen…")
+        started = false
+        scope.launch {
+            delay(if (retries <= 2) 800 else 2000)
+            if (req === r) start(0.0) else reconnecting = false
+        }
+    }
+
+    private fun startWatchdog() {
+        watchdog?.cancel()
+        watchdog = scope.launch {
+            while (isActive) {
+                delay(3000)
+                val r = req ?: continue
+                if (!started) {
+                    val limit = if (r.live && srcIdx + 1 < r.urls.size) 12_000 else 25_000
+                    if (System.currentTimeMillis() - playStart > limit && msg != Msg.Error) {
+                        if (r.live) { if (!tryNextSource()) reconnect() }
+                        else setMsg(Msg.Error, "Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
+                    }
+                    continue
+                }
+                if (!r.live) continue
+                // Fryst bild i 15 s: anslut om.
+                if (mp.isPlaying) {
+                    val t = mp.time
+                    if (t > 0 && t == lastTime) { if (++stall >= 5) { stall = 0; reconnect() } } else { stall = 0; lastTime = t }
+                    if (System.currentTimeMillis() - startedAt > 30_000) retries = 0
+                }
+            }
+        }
+    }
+
+    private fun statFor(idx: Int): SrcStat? {
+        val id = req?.streamIds?.getOrNull(idx) ?: return null
+        return Store.state.srcStats.getOrPut(id.toString()) { SrcStat() }
+    }
+
+    /** Läser av verklig upplösning så att appen lär sig vilken källa som faktiskt är bäst. */
+    private fun measureSize(tries: Int) {
+        val r = req; val idx = srcIdx
+        scope.launch {
+            delay(3000)
+            if (req !== r || srcIdx != idx) return@launch
+            val v = try { mp.currentVideoTrack } catch (_: Exception) { null }
+            if (v != null && v.height > 0) {
+                statFor(idx)?.let { st -> st.h = v.height; if (st.fails > 0) st.fails--; Store.touch() }
+            } else if (tries < 3) measureSize(tries + 1)
+        }
+    }
+
+    // ---------- Fortsätt titta ----------
+    private fun tickProgress() {
+        if (System.currentTimeMillis() - lastProgress > 5000) { lastProgress = System.currentTimeMillis(); saveProgress(false) }
+    }
+
+    private fun saveProgress(force: Boolean, ended: Boolean = false) {
+        val r = req ?: return
+        if (r.kind == "live" || r.rkey.isEmpty()) return
+        val d = (if (lengthMs > 0) lengthMs else mp.length).toDouble() / 1000.0
+        val t = if (ended) d else timeMs / 1000.0
+        if (d <= 0 || t <= 0) return
+        if (force || !paused) onProgress?.invoke(r, t, d)
+    }
+
+    // ---------- Undertexter ----------
+    private val aliases = mapOf(
+        "sv" to listOf("sv", "swe", "sve", "swedish", "svenska", "svensk"),
+        "en" to listOf("en", "eng", "english", "engelska"),
+        "no" to listOf("no", "nor", "nob", "nno", "norwegian", "norsk", "norska"),
+        "da" to listOf("da", "dan", "danish", "dansk", "danska"),
+        "fi" to listOf("fi", "fin", "finnish", "suomi", "finska"),
+        "de" to listOf("de", "ger", "deu", "german", "deutsch", "tyska"),
+        "fr" to listOf("fr", "fre", "fra", "french", "franska"),
+        "es" to listOf("es", "spa", "spanish", "spanska", "español"),
+    )
+    private fun aliasesFor(code: String) = aliases[code.lowercase()] ?: aliases.values.firstOrNull { code.lowercase() in it } ?: listOf(code.lowercase())
+    private val wordSplit = Regex("[^\\p{L}]+")
+    private fun matches(text: String, al: List<String>) = text.lowercase().split(wordSplit).any { it.isNotEmpty() && it in al }
+
+    fun subTracks(): List<Track> {
+        val info = HashMap<Int, String>()
+        try {
+            val m = mp.media
+            if (m != null) for (i in 0 until m.trackCount) {
+                val t = m.getTrack(i) ?: continue
+                if (t.type == IMedia.Track.Type.Text) info[t.id] = "${t.language ?: ""} ${t.description ?: ""}"
+            }
+        } catch (e: Exception) { Log.e(e) }
+        return (mp.spuTracks ?: emptyArray()).filter { it.id >= 0 }.map { Track(it.id, it.name ?: "Spår ${it.id}", info[it.id] ?: "") }
+    }
+
+    fun audioTracks(): List<Track> = (mp.audioTracks ?: emptyArray()).filter { it.id >= 0 }.map { Track(it.id, it.name ?: "Spår ${it.id}", "") }
+    val currentSpu get() = try { mp.spuTrack } catch (_: Exception) { -1 }
+    val currentAudio get() = try { mp.audioTrack } catch (_: Exception) { -1 }
+
+    private fun isPlainTeletext(t: Track): Boolean {
+        val s = (t.name + " " + t.info).lowercase()
+        return "teletext" in s && "sub" !in s && "undertext" !in s
+    }
+
+    private fun scheduleSubs(ms: Long) {
+        val r = req
+        subJobs += scope.launch { delay(ms); if (req === r) applySubs() }
+    }
+
+    /** Väljer undertext automatiskt på ditt språk – samma beteende som på TV:n. */
+    private fun applySubs() {
+        val r = req ?: return
+        if (userSub) return
+        val tracks = subTracks()
+        if (tracks.isEmpty()) return
+        val pref = Store.d.subPref[r.subKey]
+        val s = Store.settings
+        if (pref == "off" || (pref == null && s.subMode == "off")) { if (currentSpu >= 0) mp.setSpuTrack(-1); return }
+        val order = listOfNotNull(pref) + s.subLangs.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val usable = tracks.filter { !isPlainTeletext(it) }
+        for (code in order) {
+            val al = aliasesFor(code)
+            val hit = usable.firstOrNull { matches(it.name + " " + it.info, al) }
+            if (hit != null) { if (currentSpu != hit.id) mp.setSpuTrack(hit.id); return }
+        }
+    }
+
+    fun chooseSub(t: Track?) {
+        val r = req ?: return
+        userSub = true
+        mp.setSpuTrack(t?.id ?: -1)
+        val pref = if (t == null) "off" else aliases.entries.firstOrNull { matches(t.name + " " + t.info, it.value) }?.key
+        Store.edit {
+            if (pref == null) { Store.d.subPref.remove(r.subKey) } else { Store.d.subPref[r.subKey] = pref }
+        }
+        showOsd(if (t == null) "Undertexter av" else "Undertext: ${t.name}")
+    }
+
+    fun chooseAudio(t: Track) { mp.setAudioTrack(t.id); showOsd("Ljud: ${t.name}") }
+
+    fun subDelay(delta: Double, reset: Boolean = false) {
+        if (req == null) return
+        val nv = if (reset) 0L else mp.spuDelay + (delta * 1_000_000).toLong()
+        mp.setSpuDelay(nv)
+        showOsd(if (nv == 0L) "Undertext: ingen förskjutning" else "Undertext " + (if (nv > 0) "+" else "−") + String.format("%.1f", kotlin.math.abs(nv / 1_000_000.0)).replace('.', ',') + " s")
+    }
+
+    // ---------- Hjälp ----------
+    private fun setMsg(m: Msg, t: String) { msg = m; msgText = t }
+
+    fun showOsd(t: String) {
+        osd = t
+        osdJob?.cancel()
+        osdJob = scope.launch { delay(1800); osd = null }
+    }
+
+    fun fmt(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        val h = s / 3600; val m = (s % 3600) / 60; val x = s % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, x) else String.format("%d:%02d", m, x)
+    }
+}

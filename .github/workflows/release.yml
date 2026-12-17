@@ -1,0 +1,88 @@
+# Bygger AIP TV och publicerar den som senaste release varje gång något skickas (push) till main.
+# Alla TV:ar med appen ser den nya versionen inom några timmar, eller direkt när appen startas.
+# Vill du skicka en ändring UTAN att den går ut: skriv [skip ci] i commit-meddelandet.
+name: Bygg och publicera AIP TV
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Hämta typsnittet Inter (om det inte ligger i repot)
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          if [ ! -f app/src/main/assets/fonts/Inter-Regular.ttf ]; then
+            curl -sSL -o "$RUNNER_TEMP/inter.zip" https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+            unzip -q "$RUNNER_TEMP/inter.zip" -d "$RUNNER_TEMP/inter"
+            for w in Regular Medium SemiBold Bold ExtraBold; do
+              cp "$(find "$RUNNER_TEMP/inter" -name "Inter-$w.ttf" | head -1)" app/src/main/assets/fonts/
+            done
+          fi
+
+      - name: Kontrollera signeringsnyckeln
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Lägg in KEYSTORE_BASE64 och KEYSTORE_PASSWORD under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/aiptv.jks"
+
+      - name: Bygg appen
+        env:
+          AIPTV_KEYSTORE: ${{ runner.temp }}/aiptv.jks
+          AIPTV_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          gradle --no-daemon :app:assembleRelease \
+            -PBUILD_NUMBER=${{ github.run_number }} \
+            -PUPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json
+          cp app/build/outputs/apk/release/app-release.apk aiptv.apk
+
+      - name: Skapa update.json
+        env:
+          NOTES: ${{ github.event.head_commit.message }}
+          N: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          jq -n --argjson code $((100 + N)) --arg name "1.0.$N" \
+                --arg apk "https://github.com/$REPO/releases/download/v1.0.$N/aiptv.apk" \
+                --arg notes "$(echo "$NOTES" | head -1)" \
+                '{versionCode: $code, versionName: $name, apk: $apk, notes: $notes}' > update.json
+          cat update.json
+
+      - name: Publicera som senaste release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: AIP TV 1.0.${{ github.run_number }}
+          body: ${{ github.event.head_commit.message }}
+          make_latest: true
+          files: |
+            aiptv.apk
+            update.json
