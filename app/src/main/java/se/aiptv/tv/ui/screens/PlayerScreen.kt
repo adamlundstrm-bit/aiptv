@@ -1,5 +1,15 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.data.MetaRepo
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.ImageVector
 import se.aiptv.tv.player.PlayRequest
 import android.view.KeyEvent as AKeyEvent
 import androidx.activity.compose.BackHandler
@@ -111,6 +121,9 @@ fun PlayerScreen(pip: Boolean) {
     val rootFr = remember { FocusRequester() }
     val firstBtn = remember { FocusRequester() }
     val panelFr = remember { FocusRequester() }
+    val progressFr = remember { FocusRequester() }   // film/serie: tidslinjen
+    val stripFr = remember { FocusRequester() }      // live: aktuell kanal i kanalremsan
+    var tabsOpen by remember { mutableStateOf(false) }
 
     // Video
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -138,16 +151,18 @@ fun PlayerScreen(pip: Boolean) {
     // Dölj kontrollerna efter 5 s utan knapptryck.
     LaunchedEffect(lastKey, overlay, panel) {
         if (overlay && panel == Panel.None && Player.msg != Msg.Countdown) {
-            delay(5000)
+            delay(if (tabsOpen) 12_000 else if (r?.live == true) 8_000 else 5000)
             if (System.currentTimeMillis() - lastKey >= 4900) overlay = false
         }
     }
+    LaunchedEffect(overlay) { if (!overlay) tabsOpen = false }
     LaunchedEffect(overlay, panel) {
         delay(80)
         try {
             when {
                 panel != Panel.None -> panelFr.requestFocus()
-                overlay -> firstBtn.requestFocus()
+                overlay && tabsOpen -> {}   // flikarna tar fokus själva
+                overlay -> if (r?.live == true) stripFr.requestFocus() else progressFr.requestFocus()
                 else -> rootFr.requestFocus()
             }
         } catch (_: Exception) {}
@@ -179,6 +194,7 @@ fun PlayerScreen(pip: Boolean) {
         when {
             showNext -> nextDismissed = true
             panel != Panel.None -> panel = Panel.None
+            tabsOpen -> { tabsOpen = false; try { progressFr.requestFocus() } catch (_: Exception) {} }
             overlay && Player.msg == Msg.None -> overlay = false
             else -> { Player.stop(); Nav.pop() }
         }
@@ -209,9 +225,10 @@ fun PlayerScreen(pip: Boolean) {
             when (code) {
                 AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER -> { overlay = true; true }
                 // Live: upp/ner byter kanal direkt (som en vanlig TV), vänster öppnar kanallistan man kom ifrån.
-                AKeyEvent.KEYCODE_DPAD_UP -> { if (r.live) zap(-1) else overlay = true; true }
+                // Live: upp/ner byter kanal, vänster/höger visar kanalremsan. Film/serie: upp öppnar flikarna.
+                AKeyEvent.KEYCODE_DPAD_UP -> { if (r.live) zap(-1) else { tabsOpen = true; overlay = true }; true }
                 AKeyEvent.KEYCODE_DPAD_DOWN -> { if (r.live) zap(1) else overlay = true; true }
-                AKeyEvent.KEYCODE_DPAD_LEFT -> { if (!r.live) Player.seek(-seekStep(ev.nativeKeyEvent.repeatCount)) else { overlay = true; panel = Panel.Guide }; true }
+                AKeyEvent.KEYCODE_DPAD_LEFT -> { if (!r.live) Player.seek(-seekStep(ev.nativeKeyEvent.repeatCount)) else overlay = true; true }
                 AKeyEvent.KEYCODE_DPAD_RIGHT -> { if (!r.live) Player.seek(seekStep(ev.nativeKeyEvent.repeatCount)) else overlay = true; true }
                 else -> false
             }
@@ -251,56 +268,8 @@ fun PlayerScreen(pip: Boolean) {
         }
 
         if (overlay) {
-            // Överkant: titel och vad som går nu
-            Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))).padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 40.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (r.live && !ch?.logo.isNullOrBlank()) {
-                        AsyncImage(ch?.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.size(64.dp, 40.dp)); Spacer(Modifier.width(14.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(r.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val sub = when {
-                            r.timeshift -> "Från början: " + r.sub
-                            curProg != null -> "Nu: ${curProg.title}  ·  ${hm(curProg.start)}–${hm(curProg.end)}"
-                            else -> r.sub
-                        }
-                        if (sub.isNotBlank()) Text(sub, fontSize = 14.sp, color = C.Text.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(SimpleDateFormat("HH:mm", Locale("sv", "SE")).format(now), fontSize = 16.sp, color = C.Muted)
-                }
-            }
-            // Nederkant: tid och knappar
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(start = 40.dp, end = 40.dp, top = 50.dp, bottom = 26.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!r.live) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val t = Player.displayTime
-                        Text(Player.fmt(t), fontSize = 13.sp, color = C.Muted)
-                        Spacer(Modifier.width(12.dp))
-                        SeekTrack(if (Player.lengthMs > 0) t.toFloat() / Player.lengthMs else 0f, Modifier.weight(1f))
-                        Spacer(Modifier.width(12.dp))
-                        Text(if (Player.lengthMs > 0) "−" + Player.fmt(Player.lengthMs - t) else "", fontSize = 13.sp, color = C.Muted)
-                    }
-                } else if (curProg != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Tag("LIVE", C.Live); Spacer(Modifier.width(12.dp))
-                        ProgressBar((now - curProg.start).toFloat() / (curProg.end - curProg.start), Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)))
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PillButton(if (Player.paused) "▶ Spela" else "❚❚ Paus", { Player.togglePause() }, focusRequester = firstBtn)
-                    if (!r.live) { PillButton("−10 s", { Player.seek(-10) }); PillButton("+10 s", { Player.seek(10) }) }
-                    if (r.live) PillButton("Kanaler", { panel = Panel.Guide })
-                    PillButton("Undertexter", { panel = Panel.Subs })
-                    PillButton("Ljud", { panel = Panel.Audio })
-                    if (r.live && ch != null && ch.archive && curProg != null) PillButton("↺ Från början", { Actions.playFromStart(ch, curProg) })
-                    if (r.live && ch != null && ch.variants.size > 1) PillButton("Källa", { Nav.push(Route.Sources(ch)) })
-                    if (r.next != null) PillButton("Nästa avsnitt", { Player.playNextNow() })
-                    if (r.favKey.isNotEmpty()) PillButton(if (Actions.isFav(r.favType, r.favKey)) "★" else "☆",
-                        { Toast.show(if (Actions.toggleFav(r.favType, r.favKey)) "Tillagd i favoriter" else "Borttagen från favoriter") })
-                    PillButton(if (SleepTimer.endsAt > 0) "Sovtimer · ${((SleepTimer.endsAt - now) / 60_000) + 1} min" else "Sovtimer", { panel = Panel.Sleep })
-                }
-            }
+            if (r.live) LiveOverlay(r, ch, epg, curProg, now, stripFr, onPanel = { panel = it })
+            else VodOverlay(r, progressFr, tabsOpen, setTabs = { tabsOpen = it })
         }
 
         if (panel != Panel.None) {
@@ -432,5 +401,222 @@ private fun NextEpisodeCard(r: PlayRequest, fr: FocusRequester, modifier: Modifi
             PillButton(if (auto) "▶ Spela nästa ($left)" else "▶ Spela nästa avsnitt", { Player.playNextNow() }, primary = true, focusRequester = fr)
             PillButton("Se eftertexterna", onDismiss)
         }
+    }
+}
+
+
+// =============================================================================================
+// Nya spelarmenyer: A (filmer och serier, Apple TV-stil) och D (live-TV).
+// =============================================================================================
+private fun strokeIcon(name: String, vararg paths: String): ImageVector = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+    paths.forEach { addPath(addPathNodes(it), fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
+}.build()
+
+private object PIcons {
+    val cc = strokeIcon("cc", "M6 5h12a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3H6a3 3 0 0 1 -3 -3V8a3 3 0 0 1 3 -3z", "M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6")
+    val audio = strokeIcon("audio", "M4 9.5h3.5L12 5.5v13l-4.5-4H4z", "M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11")
+    val layers = strokeIcon("layers", "M12 3.5l9 4.8-9 4.8-9-4.8z", "M3 13.2l9 4.8 9-4.8")
+    val restart = strokeIcon("restart", "M3.5 12a8.5 8.5 0 1 0 2.6-6.1", "M3.5 4.5V9H8")
+    val moon = strokeIcon("moon", "M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z")
+    val star = strokeIcon("star", "M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.8l-5.1 2.7 1-5.7-4.1-4 5.7-.8z")
+    val next = strokeIcon("next", "M5 5.5v13l10-6.5z", "M19 5.5v13")
+    val info = strokeIcon("info", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 11v5M12 7.5v.5")
+    val check = strokeIcon("check", "M5 12.5l4.5 4.5L19 7.5")
+    val pause = strokeIcon("pause", "M8 5v14M16 5v14")
+    val play = strokeIcon("play", "M7 4.5v15l13-7.5z")
+}
+
+@Composable
+private fun PIcon(v: ImageVector, tint: Color, size: Int = 20) = Icon(v, null, tint = tint, modifier = Modifier.size(size.dp))
+
+/** Liten valknapp i menyerna (vit när den är markerad, bock när den är vald). */
+@Composable
+private fun OptPill(text: String, selected: Boolean, onClick: () -> Unit, fr: FocusRequester? = null, down: FocusRequester? = null, icon: ImageVector? = null) {
+    Focusable(onClick = onClick, shape = RoundedCornerShape(16.dp), scale = 1.06f, border = false,
+        bg = if (selected) Color(0x33FFFFFF) else Color(0x14FFFFFF), focusedBg = C.Text, focusRequester = fr, focusDown = down) { f ->
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tint = if (f) Color(0xFF0A0B0F) else C.Text
+            if (selected) PIcon(PIcons.check, tint, 18) else if (icon != null) PIcon(icon, tint, 18)
+            Text(text, fontSize = 15.sp, fontWeight = if (selected || f) FontWeight.Bold else FontWeight.Medium, color = tint)
+        }
+    }
+}
+
+/** A: filmer och serier. Ren tidslinje nere, pil upp öppnar flikarna Info · Undertexter · Ljud. */
+@Composable
+private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boolean, setTabs: (Boolean) -> Unit) {
+    var tab by remember { mutableIntStateOf(1) }
+    val tabFrs = remember { List(3) { FocusRequester() } }
+    val optFr = remember { FocusRequester() }
+    LaunchedEffect(tabsOpen) { if (tabsOpen) { delay(90); try { tabFrs[tab].requestFocus() } catch (_: Exception) {} } }
+    var progFocused by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(300.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
+        if (tabsOpen) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent))))
+            Column(Modifier.align(Alignment.TopCenter).padding(top = 26.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.clip(RoundedCornerShape(30.dp)).background(Color(0x8C1E222C)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(Triple("Info", PIcons.info, 0), Triple("Undertexter", PIcons.cc, 1), Triple("Ljud", PIcons.audio, 2)).forEach { (t, ic, i) ->
+                        Focusable(onClick = { try { optFr.requestFocus() } catch (_: Exception) {} }, onFocus = { tab = i }, shape = RoundedCornerShape(24.dp), scale = 1.04f, border = false,
+                            bg = if (tab == i) Color(0x33FFFFFF) else Color.Transparent, focusedBg = C.Text, focusRequester = tabFrs[i], focusDown = optFr) { f ->
+                            Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PIcon(ic, if (f) Color(0xFF0A0B0F) else C.Text, 18)
+                                Text(t, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (f) Color(0xFF0A0B0F) else C.Text)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0x9E1E222C)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (tab) {
+                        0 -> {
+                            OptPill("Börja om", false, { Player.seekTo(0f); setTabs(false) }, fr = optFr, down = progressFr, icon = PIcons.restart)
+                            if (r.favKey.isNotEmpty()) {
+                                val fav = Actions.isFav(r.favType, r.favKey)
+                                OptPill(if (fav) "Favorit" else "Lägg till favorit", fav, { Toast.show(if (Actions.toggleFav(r.favType, r.favKey)) "Tillagd i favoriter" else "Borttagen från favoriter") }, down = progressFr, icon = PIcons.star)
+                            }
+                            val sleepMin = if (SleepTimer.endsAt > 0) ((SleepTimer.endsAt - System.currentTimeMillis()) / 60_000 + 1).toInt() else 0
+                            OptPill(if (sleepMin > 0) "Sovtimer · $sleepMin min" else "Sovtimer", sleepMin > 0, {
+                                val steps = listOf(0, 15, 30, 60, 90, 120); val cur = steps.indexOfFirst { it >= sleepMin }.coerceAtLeast(0)
+                                val nxt = steps[(cur + 1) % steps.size]; SleepTimer.set(nxt); Toast.show(if (nxt == 0) "Sovtimer av" else "Sovtimer: $nxt min")
+                            }, down = progressFr, icon = PIcons.moon)
+                        }
+                        1 -> {
+                            val tracks = Player.subTracks(); val cur = Player.currentSpu
+                            OptPill("Av", cur < 0, { Player.chooseSub(null) }, fr = optFr, down = progressFr)
+                            tracks.forEach { t -> OptPill(t.name, t.id == cur, { Player.chooseSub(t) }, down = progressFr) }
+                            if (cur >= 0) {
+                                OptPill("Texten tidigare", false, { Player.subDelay(-0.1) }, down = progressFr)
+                                OptPill("Texten senare", false, { Player.subDelay(0.1) }, down = progressFr)
+                            }
+                            if (tracks.isEmpty()) Text("Inga undertexter i strömmen", Modifier.padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted)
+                        }
+                        else -> {
+                            val tracks = Player.audioTracks(); val cur = Player.currentAudio
+                            if (tracks.isEmpty()) Text("Inga ljudspår hittades än", Modifier.focusRequester(optFr).focusable().padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted)
+                            tracks.forEachIndexed { i, t -> OptPill(t.name, t.id == cur, { Player.chooseAudio(t) }, fr = if (i == 0) optFr else null, down = progressFr) }
+                        }
+                    }
+                }
+            }
+        }
+        // Nederkant: titel, avsnitt, tidslinje
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 48.dp, end = 48.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val parts = r.sub.split(" · ", limit = 2)
+                    val ep = parts.getOrNull(0)?.takeIf { Regex("^S\\d+E\\d+$").matches(it) }
+                    if (ep != null) Text(ep.replace("E", " · E"), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = C.Text.copy(alpha = 0.65f))
+                    Text(MetaRepo.cleanTitle(r.title).ifBlank { r.title }, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val rest = if (ep != null) parts.getOrNull(1) else r.sub
+                    if (!rest.isNullOrBlank()) Text(rest, fontSize = 15.sp, color = C.Text.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (r.next != null) PillButton("Nästa avsnitt", { Player.playNextNow() }, leading = { PIcon(PIcons.next, C.Text, 18) })
+            }
+            // Tidslinjen: markerad = OK pausar, vänster/höger spolar, upp öppnar flikarna.
+            val t = Player.displayTime; val len = Player.lengthMs
+            Box(Modifier.fillMaxWidth().focusRequester(progressFr)
+                .onFocusChanged { progFocused = it.isFocused }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.nativeKeyEvent.keyCode) {
+                        AKeyEvent.KEYCODE_DPAD_LEFT -> { Player.seek(-seekStep(ev.nativeKeyEvent.repeatCount)); true }
+                        AKeyEvent.KEYCODE_DPAD_RIGHT -> { Player.seek(seekStep(ev.nativeKeyEvent.repeatCount)); true }
+                        AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER -> { Player.togglePause(); true }
+                        AKeyEvent.KEYCODE_DPAD_UP -> { setTabs(true); true }
+                        else -> false
+                    }
+                }.focusable().padding(vertical = 6.dp)) {
+                SeekTrack(if (len > 0) t.toFloat() / len else 0f, Modifier.fillMaxWidth())
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PIcon(if (Player.paused) PIcons.play else PIcons.pause, C.Muted, 16)
+                Text("  " + Player.fmt(t), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Text.copy(alpha = 0.85f))
+                Spacer(Modifier.weight(1f))
+                Text(if (progFocused) "OK pausar · ◀ ▶ spolar · ▲ undertexter och ljud" else "", fontSize = 12.sp, color = C.Faint)
+                Spacer(Modifier.weight(1f))
+                Text(if (len > 0) "−" + Player.fmt(len - t) else "", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Text.copy(alpha = 0.85f))
+            }
+        }
+    }
+}
+
+/** Rund ikonknapp uppe till höger (live). */
+@Composable
+private fun RoundIconBtn(icon: ImageVector, onClick: () -> Unit) {
+    Focusable(onClick = onClick, shape = CircleShape, scale = 1.1f, border = false, bg = Color(0x99141820), focusedBg = C.Text) { f ->
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { PIcon(icon, if (f) Color(0xFF0A0B0F) else C.Text, 22) }
+    }
+}
+
+/** D: live-TV. Nu/sen-kort, knappar och en kanalremsa med listan man kom ifrån. */
+@Composable
+private fun LiveOverlay(r: PlayRequest, ch: Channel?, epg: List<EpgItem>, curProg: EpgItem?, now: Long, stripFr: FocusRequester, onPanel: (Panel) -> Unit) {
+    val list = remember(ch?.key) { se.aiptv.tv.player.Zap.listFor(ch) }
+    val idx = list.indexOfFirst { it.key == ch?.key }.coerceAtLeast(0)
+    val st = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, idx - 2))
+    val nextProg = curProg?.let { c -> epg.firstOrNull { it.start >= c.end - 60_000 } }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(420.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEB000000)))))
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))))
+        // Uppe till höger: undertext, ljud, källa och klocka
+        Row(Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RoundIconBtn(PIcons.cc) { onPanel(Panel.Subs) }
+            RoundIconBtn(PIcons.audio) { onPanel(Panel.Audio) }
+            if (ch != null && ch.variants.size > 1) RoundIconBtn(PIcons.layers) { Nav.push(Route.Sources(ch)) }
+            Text(SimpleDateFormat("HH:mm", Locale("sv", "SE")).format(now), Modifier.padding(start = 10.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Nu/sen
+            Row(Modifier.padding(start = 48.dp, end = 48.dp).widthIn(max = 760.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Box(Modifier.size(96.dp, 64.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x26FFFFFF)).padding(8.dp), contentAlignment = Alignment.Center) {
+                    if (!ch?.logo.isNullOrBlank()) AsyncImage(ch?.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    else Text((ch?.name ?: r.title).take(4), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Tag(if (r.timeshift) "FRÅN BÖRJAN" else "LIVE", C.Live)
+                        Text((if ((ch?.num ?: 0) > 0) "${ch!!.num} · " else "") + (ch?.name ?: r.title), fontSize = 14.sp, color = C.Text.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(curProg?.title ?: r.sub.ifBlank { ch?.name ?: r.title }, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (curProg != null) {
+                        ProgressBar(((now - curProg.start).toFloat() / (curProg.end - curProg.start)).coerceIn(0f, 1f), Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)), color = C.Text)
+                        Text("${hm(curProg.start)}–${hm(curProg.end)}" + (nextProg?.let { " · Sedan: ${it.title} ${hm(it.start)}" } ?: ""), fontSize = 13.sp, color = C.Text.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            // Knappar
+            Row(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (ch != null && ch.archive && curProg != null && !r.timeshift) PillButton("Från början", { Actions.playFromStart(ch, curProg) }, primary = true, leading = { PIcon(PIcons.restart, Color(0xFF0A0B0F), 18) })
+                if (r.favKey.isNotEmpty()) PillButton(if (Actions.isFav(r.favType, r.favKey)) "Favorit" else "Lägg till favorit",
+                    { Toast.show(if (Actions.toggleFav(r.favType, r.favKey)) "Tillagd i favoriter" else "Borttagen från favoriter") }, leading = { PIcon(PIcons.star, C.Text, 18) })
+                PillButton(if (SleepTimer.endsAt > 0) "Sovtimer · ${((SleepTimer.endsAt - now) / 60_000) + 1} min" else "Sovtimer", { onPanel(Panel.Sleep) }, leading = { PIcon(PIcons.moon, C.Text, 18) })
+            }
+            // Kanalremsa
+            Text(se.aiptv.tv.player.Zap.title, Modifier.padding(start = 48.dp, top = 4.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = C.Text.copy(alpha = 0.8f))
+            LazyRow(state = st, contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(list, key = { it.key }) { c -> StripCard(c, c.key == ch?.key, if (c.key == ch?.key) stripFr else null) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StripCard(c: Channel, current: Boolean, fr: FocusRequester?) {
+    val now by produceState<String?>(null, c.key) {
+        val a = Store.account ?: return@produceState
+        value = try { Xtream.shortEpg(a, Dedupe.ordered(c).first().id, 2).firstOrNull { it.start <= System.currentTimeMillis() && System.currentTimeMillis() < it.end }?.title } catch (_: Exception) { null }
+    }
+    Column(Modifier.width(170.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Focusable(onClick = { if (!current) Actions.playChannel(c) }, onLongClick = { Nav.push(Route.Sources(c)) }, modifier = Modifier.fillMaxWidth().height(96.dp),
+            shape = RoundedCornerShape(14.dp), bg = if (current) Color(0x40FFFFFF) else Color(0x26FFFFFF), focusedBg = Color(0x59FFFFFF), focusRequester = fr) {
+            Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
+                if (!c.logo.isNullOrBlank()) AsyncImage(c.logo, c.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                else Text(c.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (current) Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(8.dp).clip(CircleShape).background(C.Live))
+        }
+        Text(c.name, fontSize = 12.sp, color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(now ?: " ", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

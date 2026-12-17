@@ -1,5 +1,9 @@
 package se.aiptv.tv.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.launch
 import se.aiptv.tv.ui.components.formatVotes
@@ -80,6 +84,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen() {
     @Suppress("UNUSED_VARIABLE") val rev = Store.rev
@@ -108,11 +113,13 @@ fun HomeScreen() {
     LaunchedEffect(Unit) { delay(150); try { playFr.requestFocus() } catch (_: Exception) {} }
     LaunchedEffect(vod, series) { if (Discover.rows.isEmpty() && (vod != null || series != null)) Discover.load() }
 
+    // Rulla bara när något hamnar utanför skärmen (TV:ns egen rullning flyttar annars sidan vid varje knapp).
+    CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenNeeded) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
         // Står man i toppkortet rullar sidan alltid hela vägen upp, så att hela kortet syns.
         item { HeroCarousel(heroes, playFr, onFocus = {
-            // TV:n rullar själv för att visa knappen – vänta tills det är klart och lägg sidan exakt överst.
-            scope.launch { delay(60); listState.scrollToItem(0); delay(250); if (listState.firstVisibleItemScrollOffset != 0 || listState.firstVisibleItemIndex != 0) listState.scrollToItem(0) }
+            // Kommer man in i toppkortet från en rad längre ner: lägg sidan överst (bara om den inte redan är det).
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) scope.launch { listState.animateScrollToItem(0) }
         }) }
 
         // Sport just nu: pågående sändningar på (svenska) sportkanaler – dina lag först.
@@ -248,6 +255,7 @@ fun HomeScreen() {
                 items(newSeries, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(Route.SeriesDetail(s)) }, subtitle = s.year) }
             }
         }
+    }
     }
 }
 
@@ -402,3 +410,17 @@ private fun SportNowCard(b: se.aiptv.tv.data.Broadcast) {
 
 /** Minsta antal IMDb-röster för att en film ska räknas till topplistan. */
 private const val MIN_VOTES = 10_000
+
+/** Rullar listan bara så mycket som behövs för att det markerade ska synas helt – ingen hoppande sida. */
+@OptIn(ExperimentalFoundationApi::class)
+private val OnlyWhenNeeded = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val end = offset + size
+        return when {
+            offset >= 0f && end <= containerSize -> 0f       // syns redan helt: rulla inte
+            size > containerSize -> offset                  // större än skärmen: visa början
+            offset < 0f -> offset                           // ovanför: rulla upp precis lagom
+            else -> end - containerSize                     // nedanför: rulla ner precis lagom
+        }
+    }
+}
