@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -117,10 +120,15 @@ fun MovieDetailScreen(v: Vod) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
     val fav = Actions.isFav("vod", v.id.toString())
-    // Versioner av filmen: bara SE/SCA (HD eller 4K). Startar på den svenska om den man klickade på är på annat språk.
+    // Versioner av filmen (SE-4K, SE, SCA …). Finns fler än en får man välja källa när man trycker Spela.
     val versions = remember(v.id, Library.vod) { Library.versionsOf(v) }
-    var chosen by remember(v.id) { mutableStateOf(versions.firstOrNull { it.id == v.id } ?: versions.first()) }
-    val playExt = if (chosen.id == v.id) ext else chosen.ext
+    val resumed = (versions + v).firstOrNull { Store.d.resume["m${it.id}"] != null }
+    fun extOf(x: Vod) = if (x.id == v.id) ext else x.ext
+    var pickFromStart by remember(v.id) { mutableStateOf<Boolean?>(null) }
+    fun play(fromStart: Boolean) {
+        if (versions.size > 1) pickFromStart = fromStart
+        else versions.first().let { Actions.playMovie(it, extOf(it), fromStart, meta?.backdrop) }
+    }
     val plot = meta?.overview?.ifBlank { null } ?: i?.optString("plot")?.ifBlank { null } ?: i?.optString("description") ?: ""
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
@@ -135,18 +143,16 @@ fun MovieDetailScreen(v: Vod) {
                     if (!director.isNullOrBlank()) Text("Regi: $director", fontSize = 13.sp, color = C.Muted)
                     if (!MetaRepo.hasTmdb) Text("Tips: lägg in en gratis TMDB-nyckel under Inställningar för bilder, beskrivning och skådespelare.", fontSize = 12.sp, color = C.Faint)
                     Spacer(Modifier.height(4.dp))
-                    if (versions.size > 1) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Version:", fontSize = 13.sp, color = C.Muted)
-                        versions.forEach { ver -> se.aiptv.tv.ui.components.Chip(Library.versionLabel(ver), chosen.id == ver.id, { chosen = ver }) }
-                    }
-                    val cr = Store.d.resume["m${chosen.id}"] ?: r
+                    if (versions.size > 1) Text("Finns i ${versions.size} källor: " + versions.joinToString("  ·  ") { Library.sourceLabel(it) },
+                        fontSize = 13.sp, color = C.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (cr != null) {
-                            PillButton("Fortsätt från " + se.aiptv.tv.player.Player.fmt((cr.t * 1000).toLong()) + if (versions.size > 1) " · " + Library.versionLabel(chosen) else "",
-                                { Actions.playMovie(chosen, playExt, false, meta?.backdrop) }, primary = true, focusRequester = fr,
+                        if (resumed != null) {
+                            val cr = Store.d.resume["m${resumed.id}"]!!
+                            PillButton("Fortsätt från " + se.aiptv.tv.player.Player.fmt((cr.t * 1000).toLong()) + if (versions.size > 1) " · " + Library.sourceLabel(resumed) else "",
+                                { Actions.playMovie(resumed, extOf(resumed), false, meta?.backdrop) }, primary = true, focusRequester = fr,
                                 leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
-                            PillButton("Från början", { Actions.playMovie(chosen, playExt, true, meta?.backdrop) })
-                        } else PillButton("Spela" + if (versions.size > 1) " · " + Library.versionLabel(chosen) else "", { Actions.playMovie(chosen, playExt, true, meta?.backdrop) }, primary = true, focusRequester = fr,
+                            PillButton("Från början", { play(true) })
+                        } else PillButton(if (versions.size > 1) "Spela · välj källa" else "Spela", { play(true) }, primary = true, focusRequester = fr,
                             leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
                         PillButton(if (fav) "★ Favorit" else "☆ Favorit", { Toast.show(if (Actions.toggleFav("vod", v.id.toString())) "Tillagd i favoriter" else "Borttagen från favoriter") })
                         if (r != null || "m${v.id}" in Store.d.watched) PillButton("Markera osedd", { Store.edit { Store.d.resume.remove("m${v.id}"); Store.d.watched.remove("m${v.id}") } })
@@ -156,7 +162,42 @@ fun MovieDetailScreen(v: Vod) {
             }
             item { CastRow(meta?.cast.orEmpty()) }
         }
+        pickFromStart?.let { fs ->
+            SourcePicker(versions, meta?.title?.ifBlank { null } ?: MetaRepo.cleanTitle(v.name), fs,
+                onPick = { x -> pickFromStart = null; Actions.playMovie(x, extOf(x), fs, meta?.backdrop) }, onDismiss = { pickFromStart = null })
+        }
     }
+}
+
+/** Fönster där man väljer vilken källa (kategori) filmen ska spelas från, t.ex. SE-4K eller SE. */
+@Composable
+fun SourcePicker(versions: List<Vod>, title: String, fromStart: Boolean, onPick: (Vod) -> Unit, onDismiss: () -> Unit) {
+    val fr = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.widthIn(min = 420.dp, max = 560.dp).clip(RoundedCornerShape(20.dp)).background(C.Panel).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Välj källa", style = MaterialTheme.typography.headlineMedium)
+            Text(title, color = C.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
+                items(versions.withIndex().toList(), key = { it.value.id }) { (i, x) ->
+                    val res = if (fromStart) null else Store.d.resume["m${x.id}"]
+                    Focusable(onClick = { onPick(x) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), scale = 1.03f, border = false,
+                        bg = C.Glass, focusedBg = C.Text, focusRequester = if (i == 0) fr else null) { f ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val fg = if (f) Color(0xFF0A0B0F) else C.Text
+                            Icon(Icons.Filled.PlayArrow, null, tint = fg)
+                            Text(Library.sourceLabel(x), Modifier.weight(1f), color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (res != null) Text("Fortsätt " + se.aiptv.tv.player.Player.fmt((res.t * 1000).toLong()), color = if (f) Color(0xFF0A0B0F) else C.Muted, fontSize = 13.sp)
+                            if (Library.isUhd(x)) se.aiptv.tv.ui.components.Tag("4K", Color(0xFFF5A524), Color(0xFF1A1200))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { delay(100); try { fr.requestFocus() } catch (_: Exception) {} }
 }
 
 // ---------------------------------------------------------------------------------------------
