@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import se.aiptv.tv.data.Snap.str
+import se.aiptv.tv.data.Snap.list
 import java.io.IOException
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
@@ -35,13 +37,13 @@ class Category(val id: String, val name: String) {
 class LiveStream(
     val id: Int, val name: String, val logo: String?, val cats: List<String>, val num: Int,
     val epgId: String?, val archive: Boolean, val archiveDays: Int,
-) { val q = Dedupe.quality(name) }
+) { val q by lazy(LazyThreadSafetyMode.PUBLICATION) { Dedupe.quality(name) } }
 
 class Channel(
     val key: String, val name: String, val variants: List<LiveStream>, val cats: List<String>,
     val num: Int, val logo: String?, val epgId: String?,
 ) {
-    val search = norm(name + " " + variants.joinToString(" ") { it.name })
+    val search by lazy(LazyThreadSafetyMode.PUBLICATION) { norm(name + " " + variants.joinToString(" ") { it.name }) }
     val archive get() = variants.any { it.archive }
     companion object {
         fun single(s: LiveStream) = Channel(s.id.toString(), s.name, listOf(s), s.cats, s.num, s.logo, s.epgId)
@@ -51,12 +53,12 @@ class Channel(
 class Vod(
     val id: Int, val name: String, val logo: String?, val cats: List<String>, val added: Long,
     val rating: Float, val ext: String, val year: String, val tmdb: String?,
-) { val search = norm(name) }
+) { val search by lazy(LazyThreadSafetyMode.PUBLICATION) { norm(name) } }
 
 class Series(
     val id: Int, val name: String, val cover: String?, val cats: List<String>, val added: Long,
     val rating: Float, val year: String, val tmdb: String?,
-) { val search = norm(name) }
+) { val search by lazy(LazyThreadSafetyMode.PUBLICATION) { norm(name) } }
 
 class EpgItem(val title: String, val desc: String, val start: Long, val end: Long, val archive: Boolean = false)
 
@@ -164,31 +166,34 @@ object Xtream {
 
     suspend fun live(a: Account, force: Boolean): List<LiveStream> = withContext(Dispatchers.IO) {
         val f = Net.cached("${a.id}_live_items", api(a, "get_live_streams"), MAX_AGE, force)
+        Snap.read(f) { i -> LiveStream(i.readInt(), i.readUTF(), i.str(), i.list(), i.readInt(), i.str(), i.readBoolean(), i.readInt()) }?.let { return@withContext it }
         readList(f) { m, ids ->
             val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
             LiveStream(id, m["name"] ?: "", m["stream_icon"], cats(m, ids), m["num"]?.toIntOrNull() ?: 0,
                 m["epg_channel_id"], m["tv_archive"] == "1", m["tv_archive_duration"]?.toIntOrNull() ?: 0)
-        }.distinctBy { it.id }
+        }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeInt(x.num); o.str(x.epgId); o.writeBoolean(x.archive); o.writeInt(x.archiveDays) } }
     }
 
     suspend fun vod(a: Account, force: Boolean): List<Vod> = withContext(Dispatchers.IO) {
         val f = Net.cached("${a.id}_vod_items", api(a, "get_vod_streams"), MAX_AGE, force)
+        Snap.read(f) { i -> Vod(i.readInt(), i.readUTF(), i.str(), i.list(), i.readLong(), i.readFloat(), i.readUTF(), i.readUTF(), i.str()) }?.let { return@withContext it }
         readList(f) { m, ids ->
             val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
             val name = m["name"] ?: m["title"] ?: ""
             Vod(id, name, m["stream_icon"], cats(m, ids), m["added"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
                 m["container_extension"]?.ifBlank { null } ?: "mp4", year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
-        }.distinctBy { it.id }
+        }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeLong(x.added); o.writeFloat(x.rating); o.writeUTF(x.ext); o.writeUTF(x.year); o.str(x.tmdb) } }
     }
 
     suspend fun series(a: Account, force: Boolean): List<Series> = withContext(Dispatchers.IO) {
         val f = Net.cached("${a.id}_series_items", api(a, "get_series"), MAX_AGE, force)
+        Snap.read(f) { i -> Series(i.readInt(), i.readUTF(), i.str(), i.list(), i.readLong(), i.readFloat(), i.readUTF(), i.str()) }?.let { return@withContext it }
         readList(f) { m, ids ->
             val id = m["series_id"]?.toIntOrNull() ?: return@readList null
             val name = m["name"] ?: ""
             Series(id, name, m["cover"], cats(m, ids), m["last_modified"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
                 year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
-        }.distinctBy { it.id }
+        }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.cover); o.list(x.cats); o.writeLong(x.added); o.writeFloat(x.rating); o.writeUTF(x.year); o.str(x.tmdb) } }
     }
 
     private fun b64(s: String?): String {
@@ -228,4 +233,46 @@ object Xtream {
     fun xmltvUrl(a: Account) = "${base(a)}/xmltv.php?username=${enc(a.user)}&password=${enc(a.pass)}"
 
     const val MAX_AGE = 7L * 24 * 3600 // biblioteket hämtas om högst en gång i veckan (skonsamt mot leverantören)
+}
+
+
+/**
+ * Snabb ögonblicksbild av en inläst lista: samma data som JSON-filen men i ett kompakt binärt format,
+ * så att appen startar på en bråkdel av tiden. Görs om automatiskt när JSON-filen byts ut.
+ */
+internal object Snap {
+    private const val VERSION = 1
+
+    private fun fileFor(json: File) = File(json.parentFile, json.nameWithoutExtension + ".snap")
+
+    fun java.io.DataInputStream.str(): String? = readUTF().ifEmpty { null }
+    fun java.io.DataInputStream.list(): List<String> { val n = readShort().toInt(); return List(n) { readUTF() } }
+    fun java.io.DataOutputStream.str(s: String?) = writeUTF((s ?: "").take(2000))
+    fun java.io.DataOutputStream.list(l: List<String>) { writeShort(l.size.coerceAtMost(500)); l.take(500).forEach { writeUTF(it.take(200)) } }
+
+    fun <T> read(json: File, one: (java.io.DataInputStream) -> T): List<T>? {
+        val f = fileFor(json)
+        if (!f.exists() || f.lastModified() < json.lastModified()) return null
+        return try {
+            java.io.DataInputStream(f.inputStream().buffered(1 shl 17)).use { i ->
+                if (i.readInt() != VERSION) return null
+                if (i.readLong() != json.length()) return null
+                val n = i.readInt()
+                val out = ArrayList<T>(n)
+                repeat(n) { out += one(i) }
+                out
+            }
+        } catch (_: Exception) { f.delete(); null }
+    }
+
+    fun <T> write(json: File, list: List<T>, one: (java.io.DataOutputStream, T) -> Unit) {
+        val f = fileFor(json); val tmp = File(f.path + ".tmp")
+        try {
+            java.io.DataOutputStream(tmp.outputStream().buffered(1 shl 17)).use { o ->
+                o.writeInt(VERSION); o.writeLong(json.length()); o.writeInt(list.size)
+                list.forEach { one(o, it) }
+            }
+            f.delete(); tmp.renameTo(f)
+        } catch (_: Exception) { tmp.delete() }
+    }
 }
