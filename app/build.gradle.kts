@@ -44,7 +44,9 @@ android {
             buildConfigField("String", "UPDATE_URL", "\"\"")
         }
         release {
-            isMinifyEnabled = false
+            // Optimerad kod (R8): märkbart snabbare menyer och rullning på TV:n.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
             // Samma nyckel för varje version, annars vägrar TV:n uppdatera.
             signingConfig = if (keystorePath != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
@@ -79,7 +81,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("io.coil-kt:coil-svg:2.7.0")   // lag- och ligaloggor kommer ofta som SVG
+    implementation("io.coil-kt:coil-svg:2.7.0")
+    // Förkompilerar gränssnittet vid installation (Compose skickar med färdiga prestandaprofiler).
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")   // lag- och ligaloggor kommer ofta som SVG
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.tvprovider:tvprovider:1.0.0")
     // VLC-motorn: spelar allt, inkl. text-TV- och DVB-undertexter.

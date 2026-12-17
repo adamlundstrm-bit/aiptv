@@ -198,7 +198,7 @@ fun PosterCard(
     Column(modifier.width(width).bringIntoViewRequester(biv)) {
         Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = { scope.launch { delay(30); biv.bringIntoView() }; onFocus?.invoke() }, modifier = Modifier.width(width).height(width * 1.5f), shape = RoundedCornerShape(12.dp), bg = C.Panel2) {
             Text(title, Modifier.align(Alignment.Center).padding(10.dp), color = C.Faint, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 4)
-            if (!image.isNullOrBlank()) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (!image.isNullOrBlank()) AsyncImage(model = posterUrl(image), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (progress != null) ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp))
             if (badge != null) Text(badge, Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(badgeColor).padding(horizontal = 6.dp, vertical = 2.dp),
                 color = if (badgeColor == Color(0xFFF5A524)) Color(0xFF1A1200) else Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
@@ -277,3 +277,11 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable (
 }
 
 fun initials(name: String): String = name.split(' ', '-').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+
+
+/**
+ * Omslag i rätt storlek: TMDB-bilder (även de leverantören länkar till) hämtas i 342 px bredd i stället
+ * för originalstorlek – 5–10 gånger mindre och laddas mycket snabbare.
+ */
+private val TMDB_SIZE = Regex("(image\\.tmdb\\.org/t/p/)(original|w\\d+|w\\d+_and_h\\d+_[a-z]+)/")
+fun posterUrl(url: String): String = TMDB_SIZE.replace(url) { it.groupValues[1] + "w342/" }

@@ -20,7 +20,12 @@ class App : Application(), coil.ImageLoaderFactory {
             }.build()
         }
         .components { add(coil.decode.SvgDecoder.Factory()) }
-        .crossfade(true)
+        // Bilder sparas på TV:n (upp till 600 MB) och återanvänds direkt, även om servern säger annat.
+        .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(600L * 1024 * 1024).build() }
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.30).build() }
+        .respectCacheHeaders(false)
+        .allowRgb565(true)
+        .crossfade(120)
         .build()
 
     override fun onCreate() {
