@@ -52,16 +52,17 @@ object Library {
 
     fun clear() { live = null; vod = null; series = null; error = null }
 
-    suspend fun loadAll(force: Boolean = false) = mutex.withLock {
+    /** quick = använd det som finns på TV:n även om det är äldre än en vecka (nytt hämtas sedan i bakgrunden). */
+    suspend fun loadAll(force: Boolean = false, quick: Boolean = false) = mutex.withLock {
         val a = Store.account ?: return@withLock
         loading = true
         error = null
         try {
             // En lista i taget: kanalerna blir klara först och TV:n behöver inte hålla allt i minnet samtidigt.
             withContext(Dispatchers.Default) {
-                loadLive(a, force)
-                loadVod(a, force)
-                loadSeries(a, force)
+                loadLive(a, force, quick)
+                loadVod(a, force, quick)
+                loadSeries(a, force, quick)
                 // Register som bara behövs senare byggs nu i bakgrunden, efter att startsidan visats.
                 vod?.let { v -> v.byTitle; v.uhd; v.topRated }
             }
@@ -78,25 +79,25 @@ object Library {
         loadLive(a, false)
     }
 
-    private suspend fun loadLive(a: Account, force: Boolean) {
-        val cats = Xtream.categories(a, "live", force)
-        val streams = Xtream.live(a, force)
+    private suspend fun loadLive(a: Account, force: Boolean, quick: Boolean = false) {
+        val cats = Xtream.categories(a, "live", force, quick)
+        val streams = Xtream.live(a, force, quick)
         val chans = Dedupe.group(streams, Store.settings.mergeDupes)
         countCats(cats, chans.map { it.cats })
         live = LiveLib(sortCats(cats), chans.distinctBy { it.key })
         migrateLive(live!!)
     }
 
-    private suspend fun loadVod(a: Account, force: Boolean) {
-        val cats = Xtream.categories(a, "vod", force)
-        val items = Xtream.vod(a, force)
+    private suspend fun loadVod(a: Account, force: Boolean, quick: Boolean) {
+        val cats = Xtream.categories(a, "vod", force, quick)
+        val items = Xtream.vod(a, force, quick)
         countCats(cats, items.map { it.cats })
         vod = VodLib(sortCats(cats), items)
     }
 
-    private suspend fun loadSeries(a: Account, force: Boolean) {
-        val cats = Xtream.categories(a, "series", force)
-        val items = Xtream.series(a, force)
+    private suspend fun loadSeries(a: Account, force: Boolean, quick: Boolean) {
+        val cats = Xtream.categories(a, "series", force, quick)
+        val items = Xtream.series(a, force, quick)
         countCats(cats, items.map { it.cats })
         series = SeriesLib(sortCats(cats), items)
     }

@@ -1,0 +1,38 @@
+# Färdigräknad data till TV-appen, varje natt: IMDb-betygen och TMDB:s topplistor/trender.
+# Läggs som filer i releasen "data" (inte en appversion – TV:arna uppdaterar sig inte av den).
+# Appen hämtar filerna i stället för att räkna fram allt själv. Finns de inte gör appen som förut.
+name: Nattlig data till appen
+
+on:
+  schedule:
+    - cron: '30 1 * * *'   # 01:30 UTC, före appbygget
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+  cancel-in-progress: true
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bygg datafilerna
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: python3 .github/scripts/build_data.py out && ls -la out
+
+      - name: Ladda upp till releasen "data"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view data >/dev/null 2>&1; then
+            gh release create data --title "Data till appen (uppdateras varje natt)" \
+              --notes "Färdigräknade IMDb-betyg och TMDB-listor som appen hämtar. Inte en appversion." \
+              --prerelease --latest=false
+          fi
+          gh release upload data out/* --clobber

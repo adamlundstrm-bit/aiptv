@@ -30,6 +30,9 @@ object MetaRepo {
 
     val hasTmdb get() = Store.settings.tmdb.isNotBlank()
 
+    /** Filen där filmfakta för ett TMDB-id sparas (samma som [get] använder). key = "movie:123" eller "tv:123". */
+    internal fun cacheFile(key: String) = File(dir, key.hashCode().toString() + ".json")
+
     private fun tmdbUrl(path: String, extra: String = ""): Pair<String, Map<String, String>> {
         val key = Store.settings.tmdb
         return if (key.length > 40) ("https://api.themoviedb.org/3$path?language=sv-SE$extra" to mapOf("Authorization" to "Bearer $key"))
@@ -153,6 +156,8 @@ object Imdb {
     }
 
     private suspend fun build() {
+        // Färdig fil från GitHub (byggs varje natt) – annars räknar TV:n fram den själv som förut.
+        if (DataFeed.imdb(file)) { data = load(); return }
         val gz = File(Net.cacheDir, "imdb_ratings.tsv.gz")
         Net.download(URL, gz)
         var arr = LongArray(1_600_000)
