@@ -1,6 +1,7 @@
 # Bygger AIP TV och publicerar den som senaste release EN gång per natt (ca 03:00 svensk vintertid,
 # 04:00 sommartid) – men bara om något har ändrats på main sedan förra releasen.
 # Ändringar som skickas till main under dagen samlas alltså ihop och går ut i en enda uppdatering på natten.
+# Samma release innehåller datorprogrammet för Windows (aiptv-windows.msi) – misslyckas det bygget går TV-appen ut ändå.
 # Alla TV:ar med appen ser den nya versionen nästa gång appen startas (eller inom 3 timmar).
 # Behöver något ut direkt: fliken Actions → "Bygg och publicera AIP TV" → Run workflow.
 name: Bygg och publicera AIP TV
@@ -149,13 +150,87 @@ jobs:
           echo "Förra releasen: ${prev:-0}"
           if [ "$new" -le "${prev:-0}" ]; then echo "::error::versionCode $new är inte högre än förra releasens ($prev). TV:arna skulle inte uppdatera sig."; exit 1; fi
 
+      - name: Spara till publiceringen
+        run: cp "$RUNNER_TEMP/notes.md" notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            aiptv.apk
+            update.json
+            notes.md
+
+  # Datorprogrammet för Windows: samma kod som TV-appen, med VLC inbyggt i installationsfilen.
+  windows:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Hämta VLC (följer med i installationen)
+        shell: bash
+        run: .github/scripts/fetch_vlc.sh
+
+      - name: Bygg installationsfilen
+        shell: bash
+        env:
+          ORG_GRADLE_PROJECT_TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          ORG_GRADLE_PROJECT_SPORTS_KEY: ${{ secrets.SPORTS_KEY }}
+        run: |
+          gradle --no-daemon :desktop:packageMsi \
+            -PBUILD_NUMBER=${{ github.run_number }} \
+            -PUPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json
+          cp desktop/build/compose/binaries/main/msi/*.msi aiptv-windows.msi
+          ls -la aiptv-windows.msi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: aiptv-windows.msi
+
+  publish:
+    needs: [build, windows]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Lägg till Windows-versionen i update.json
+        env:
+          N: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -f aiptv-windows.msi ]; then
+            jq --arg w "https://github.com/$REPO/releases/download/v1.0.$N/aiptv-windows.msi" '. + {windows: $w}' update.json > u.json && mv u.json update.json
+          else
+            echo "::warning::Windows-bygget misslyckades – den här releasen innehåller bara TV-appen."
+          fi
+          cat update.json
+
       - name: Publicera som senaste release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: AIP TV 1.0.${{ github.run_number }}
-          body_path: ${{ runner.temp }}/notes.md
+          body_path: notes.md
+          target_commitish: ${{ github.sha }}
           make_latest: true
+          fail_on_unmatched_files: false
           files: |
             aiptv.apk
             update.json
+            aiptv-windows.msi

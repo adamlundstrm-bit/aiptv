@@ -315,10 +315,10 @@ fun ButtonRow(content: @Composable () -> Unit) {
     else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 }
 
-/** Mobil: tillbaka-pil uppe till vänster på sidor som ligger ovanpå flikarna (film, serie). */
+/** Mobil och dator: tillbaka-pil uppe till vänster på sidor som ligger ovanpå flikarna (film, serie). TV:n har bakåtknappen. */
 @Composable
 fun PhoneBack(modifier: Modifier = Modifier) {
-    if (!se.aiptv.tv.ui.LocalPhone.current) return
+    if (!se.aiptv.tv.ui.LocalPhone.current && !se.aiptv.tv.ui.LocalKeyboardFirst.current) return
     Focusable(onClick = { se.aiptv.tv.ui.Nav.back() }, modifier = modifier.padding(8.dp), shape = CircleShape, scale = 1f, border = false, bg = Color(0x99141820)) { _ ->
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tillbaka", tint = C.Text, modifier = Modifier.size(22.dp))

@@ -8,3 +8,5 @@ local.properties
 *.keystore
 KEYSTORE_BASE64.txt
 __pycache__/
+# VLC för datorversionen hämtas av GitHub vid bygget (se release.yml).
+desktop/resources/windows/vlc/
