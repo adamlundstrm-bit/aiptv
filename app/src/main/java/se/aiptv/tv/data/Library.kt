@@ -137,6 +137,16 @@ object Library {
         return itemCats.isEmpty() || itemCats.any { it !in hidden }
     }
 
+    /** Kanalen ligger i en svensk kategori (SWEDEN, Sverige, SE …) eller har ett svenskt prefix. */
+    fun isSwedish(ch: Channel): Boolean {
+        val l = live ?: return true
+        val c = sweCache?.takeIf { it.first === l } ?: (l to l.cats.filter { it.swedish }.map { it.id }.toSet()).also { sweCache = it }
+        return ch.cats.any { it in c.second } || Category("", ch.name).prefix == "SE"
+    }
+    @Volatile private var sweCache: Pair<LiveLib, Set<String>>? = null
+    /** Har leverantören några svenska kategorier alls? Annars filtreras inget bort. */
+    fun hasSwedish(): Boolean = live?.cats?.any { it.swedish } ?: false
+
     fun vodAllowed(v: Vod): Boolean = vod?.let { allowed(v.cats, it.cats) } ?: true
 
     fun channelsIn(catId: String?): List<Channel> {

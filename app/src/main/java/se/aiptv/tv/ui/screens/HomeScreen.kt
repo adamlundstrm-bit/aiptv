@@ -128,7 +128,7 @@ fun HomeScreen() {
         }
 
         // Dina lag och serier: sändningar som hittats i programguiden.
-        val upcoming = Sports.broadcasts.filter { it.end > System.currentTimeMillis() }.take(15)
+        val upcoming = Sports.visible().filter { it.end > System.currentTimeMillis() }.take(15)
         if (upcoming.isNotEmpty()) item {
             RowTitle("Dina lag och serier")
             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {

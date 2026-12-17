@@ -73,6 +73,7 @@ fun SportScreen() {
                 Spacer(Modifier.weight(1f))
                 PillButton("+ Följ lag, serie eller sport", { Nav.push(Route.AddFollow) }, primary = follows.isEmpty(), focusRequester = addFr)
                 PillButton(if (spoiler) "Spoilerfritt: på" else "Spoilerfritt: av", { Store.edit { settings.spoilerFree = !settings.spoilerFree } })
+                PillButton(if (Store.settings.sportSweOnly) "Kanaler: Sverige" else "Kanaler: alla länder", { Store.edit { settings.sportSweOnly = !settings.sportSweOnly } })
                 PillButton("Sök i guiden", { scope.launch { Sports.refreshBroadcasts(force = true); Toast.show("Programguiden är genomsökt") } })
             }
             if (Sports.epgStatus.isNotBlank()) Text(Sports.epgStatus, color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))

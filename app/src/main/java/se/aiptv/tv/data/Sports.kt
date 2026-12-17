@@ -293,7 +293,9 @@ object Sports {
                                         if (regs.none { it.containsMatchIn(title) }) continue
                                         // Lag: kräver att det ser ut som en match, så att nyheter om orten inte räknas.
                                         if (f.kind == "team" && !SPORT_HINT.containsMatchIn("$title $desc")) continue
-                                        val ch = live?.byEpgId?.get(progChan.lowercase())?.firstOrNull()
+                                        // Samma programguide-id kan finnas på flera länders kanaler – välj den svenska om den finns.
+                                        val cands = live?.byEpgId?.get(progChan.lowercase())
+                                        val ch = cands?.firstOrNull { Library.isSwedish(it) } ?: cands?.firstOrNull()
                                         found += Broadcast(title, start, stop, ch, ch?.name ?: names[progChan] ?: progChan, f.id)
                                     }
                                 }
@@ -319,8 +321,14 @@ object Sports {
     /** Sändningar som hör till en viss match (samma tid ±3 h och något av lagens namn i titeln). */
     fun broadcastsFor(fx: Fixture): List<Broadcast> {
         val words = (teamKeywords(fx.home) + teamKeywords(fx.away)).map { norm(it) }
-        return broadcasts.filter { b -> kotlin.math.abs(b.start - fx.start) < 3 * 3_600_000L && words.any { w -> norm(b.title).contains(w) } }
+        return visible().filter { b -> kotlin.math.abs(b.start - fx.start) < 3 * 3_600_000L && words.any { w -> norm(b.title).contains(w) } }
     }
 
-    fun broadcastsFor(followId: String) = broadcasts.filter { it.followId == followId }
+    fun broadcastsFor(followId: String) = visible().filter { it.followId == followId }
+
+    /** Sändningar som visas: bara på svenska kanaler i listan (om inställningen är på och leverantören har svenska kanaler). */
+    fun visible(): List<Broadcast> {
+        if (!Store.settings.sportSweOnly || !Library.hasSwedish()) return broadcasts
+        return broadcasts.filter { b -> b.channel != null && Library.isSwedish(b.channel) }
+    }
 }
