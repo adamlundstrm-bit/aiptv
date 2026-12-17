@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -104,6 +109,29 @@ fun UpdateScreen() {
             }
             if (!u?.notes.isNullOrBlank()) Text("Nytt: ${u!!.notes}", color = C.Faint, fontSize = 13.sp, textAlign = TextAlign.Center)
             Text("Version ${BuildConfig.VERSION_NAME} → ${u?.versionName ?: ""}", color = C.Faint, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Visas efter en krasch: felet som text och som QR-kod att skanna med mobilen. */
+@Composable
+fun CrashScreen(text: String, onContinue: () -> Unit) {
+    val qr = remember(text) {
+        try { se.aiptv.tv.data.PhoneLogin.qr(text.take(1400), 600).asImageBitmap() } catch (_: Throwable) { null }
+    }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
+    Box(Modifier.fillMaxSize().background(C.Bg).padding(40.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("AIP TV kraschade förra gången", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Skanna QR-koden med mobilens kamera, kopiera texten och skicka den till Claude – då går felet att rätta.", color = C.Muted, fontSize = 15.sp)
+                PillButton("Fortsätt till appen", onContinue, primary = true, focusRequester = fr)
+                Text(text.take(1800), color = C.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace, lineHeight = 12.sp)
+            }
+            if (qr != null) Box(Modifier.size(320.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(10.dp)) {
+                Image(qr, "Felrapport som QR-kod", Modifier.fillMaxSize())
+            }
         }
     }
 }

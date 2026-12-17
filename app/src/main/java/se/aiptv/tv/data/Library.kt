@@ -40,6 +40,9 @@ object Library {
                 val s: Deferred<Unit> = async { loadSeries(a, force) }
                 l.await(); v.await(); s.await()
             }
+        } catch (e: OutOfMemoryError) {
+            live = null; vod = null; series = null; System.gc()
+            error = "Biblioteket är för stort för TV:ns minne. Prova att starta om appen."
         } catch (e: Exception) {
             Log.e(e); error = e.message ?: "Kunde inte läsa biblioteket"
         } finally { loading = false }
@@ -55,7 +58,7 @@ object Library {
         val streams = Xtream.live(a, force)
         val chans = Dedupe.group(streams, Store.settings.mergeDupes)
         countCats(cats, chans.map { it.cats })
-        live = LiveLib(sortCats(cats), chans)
+        live = LiveLib(sortCats(cats), chans.distinctBy { it.key })
         migrateLive(live!!)
     }
 
@@ -123,7 +126,7 @@ object Library {
             "hist" -> Store.d.hist.filter { it.type == "live" }.mapNotNull { l.byKey[it.id] }
             else -> l.channels.filter { catId in it.cats }
         }
-        return list.filter { allowed(it.cats, l.cats) }
+        return list.filter { allowed(it.cats, l.cats) }.distinctBy { it.key }
     }
 
     fun vodIn(catId: String?): List<Vod> {

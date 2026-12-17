@@ -50,6 +50,7 @@ import se.aiptv.tv.data.Sports
 import se.aiptv.tv.data.Store
 import se.aiptv.tv.data.UpdState
 import se.aiptv.tv.data.Updater
+import se.aiptv.tv.ui.screens.CrashScreen
 import se.aiptv.tv.ui.screens.UpdateScreen
 import se.aiptv.tv.data.Xtream
 import se.aiptv.tv.player.Actions
@@ -74,6 +75,9 @@ object Session { var viewerChosen by mutableStateOf(false) }
 
 @Composable
 fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
+    // Kraschade appen förra gången? Visa felet först (innan något laddas) så att det kan skickas vidare.
+    var crash by remember { mutableStateOf(se.aiptv.tv.CrashLog.read()) }
+    crash?.let { c -> CrashScreen(c) { se.aiptv.tv.CrashLog.clear(); crash = null }; return }
     val rev = Store.rev
     val account = Store.account
     val ctx = LocalContext.current

@@ -144,7 +144,7 @@ object Xtream {
     suspend fun categories(a: Account, type: String, force: Boolean): List<Category> = withContext(Dispatchers.IO) {
         val action = when (type) { "live" -> "get_live_categories"; "vod" -> "get_vod_categories"; else -> "get_series_categories" }
         val f = Net.cached("${a.id}_${type}_cats", api(a, action), MAX_AGE, force)
-        readList(f) { m, _ -> m["category_id"]?.let { Category(it, m["category_name"] ?: "?") } }
+        readList(f) { m, _ -> m["category_id"]?.let { Category(it, m["category_name"] ?: "?") } }.distinctBy { it.id }
     }
 
     suspend fun live(a: Account, force: Boolean): List<LiveStream> = withContext(Dispatchers.IO) {
@@ -153,7 +153,7 @@ object Xtream {
             val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
             LiveStream(id, m["name"] ?: "", m["stream_icon"], cats(m, ids), m["num"]?.toIntOrNull() ?: 0,
                 m["epg_channel_id"], m["tv_archive"] == "1", m["tv_archive_duration"]?.toIntOrNull() ?: 0)
-        }
+        }.distinctBy { it.id }
     }
 
     suspend fun vod(a: Account, force: Boolean): List<Vod> = withContext(Dispatchers.IO) {
@@ -163,7 +163,7 @@ object Xtream {
             val name = m["name"] ?: m["title"] ?: ""
             Vod(id, name, m["stream_icon"], cats(m, ids), m["added"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
                 m["container_extension"]?.ifBlank { null } ?: "mp4", year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
-        }
+        }.distinctBy { it.id }
     }
 
     suspend fun series(a: Account, force: Boolean): List<Series> = withContext(Dispatchers.IO) {
@@ -173,7 +173,7 @@ object Xtream {
             val name = m["name"] ?: ""
             Series(id, name, m["cover"], cats(m, ids), m["last_modified"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
                 year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
-        }
+        }.distinctBy { it.id }
     }
 
     private fun b64(s: String?): String {
