@@ -220,8 +220,10 @@ object PhoneLogin {
     private var token = ""
     var url = ""; private set
 
+    /** TV:ns adress i hemnätet – wifi eller nätverkskabel först, inte interna/virtuella gränssnitt. */
     fun localIp(): String? = try {
-        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .sortedBy { n -> when { n.name.startsWith("wlan") -> 0; n.name.startsWith("eth") -> 1; else -> 2 } }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().firstOrNull { it.isSiteLocalAddress }?.hostAddress
     } catch (e: Exception) { null }
 

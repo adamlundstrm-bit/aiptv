@@ -1,5 +1,8 @@
 package se.aiptv.tv.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import se.aiptv.tv.ui.TopBarDown
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -93,23 +97,44 @@ import se.aiptv.tv.ui.viewerColor
 fun TvTextField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, password: Boolean = false,
                 number: Boolean = false, fr: FocusRequester? = null) {
     var focused by remember { mutableStateOf(false) }
+    // Lösenord kan visas i klartext – då syns det också i mobilens Google TV-app när man skriver där.
+    var shown by remember { mutableStateOf(false) }
+    val masked = password && !shown
     Column(modifier) {
         Text(label, fontSize = 12.sp, color = C.Muted, modifier = Modifier.padding(bottom = 4.dp))
-        BasicTextField(
-            value = value, onValueChange = onChange, singleLine = true,
-            textStyle = TextStyle(color = C.Text, fontSize = 16.sp),
-            cursorBrush = SolidColor(C.Accent),
-            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.NumberPassword else if (password) KeyboardType.Password else KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth()
-                .then(if (fr != null) Modifier.focusRequester(fr) else Modifier)
-                .onFocusChanged { focused = it.isFocused }
-                .clip(RoundedCornerShape(10.dp)).background(C.Panel2)
-                .border(2.dp, if (focused) C.Text else Color.Transparent, RoundedCornerShape(10.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BasicTextField(
+                value = value, onValueChange = onChange, singleLine = true,
+                textStyle = TextStyle(color = C.Text, fontSize = 16.sp),
+                cursorBrush = SolidColor(C.Accent),
+                visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+                // Vanlig text (inte webbadress-typ) för allt som inte är dolt – annars kan Google TV-appen visa fälten som lösenord.
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = when { number && masked -> KeyboardType.NumberPassword; number -> KeyboardType.Number; masked -> KeyboardType.Password; else -> KeyboardType.Text },
+                    capitalization = KeyboardCapitalization.None, autoCorrect = false,
+                ),
+                modifier = Modifier.weight(1f)
+                    .then(if (fr != null) Modifier.focusRequester(fr) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clip(RoundedCornerShape(10.dp)).background(C.Panel2)
+                    .border(2.dp, if (focused) C.Text else Color.Transparent, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+            if (password) PillButton(if (shown) "Dölj" else "Visa", { shown = !shown })
+        }
     }
 }
+
+/**
+ * Plockar ut server, användarnamn och lösenord ur en M3U-/Xtream-länk, t.ex.
+ * http://server.com:8080/get.php?username=ABC&password=123&type=m3u_plus
+ */
+fun parseXtreamLink(link: String): Triple<String, String, String>? = try {
+    val u = android.net.Uri.parse(link.trim())
+    val user = u.getQueryParameter("username"); val pass = u.getQueryParameter("password")
+    if (u.scheme == null || u.host == null || user.isNullOrBlank() || pass.isNullOrBlank()) null
+    else Triple(u.scheme + "://" + u.host + (if (u.port > 0) ":" + u.port else ""), user, pass)
+} catch (_: Exception) { null }
 
 // ---------------------------------------------------------------------------------------------
 // Sök
@@ -170,6 +195,7 @@ fun LoginScreen(first: Boolean) {
     var server by remember { mutableStateOf(a0?.server ?: "") }
     var user by remember { mutableStateOf(a0?.user ?: "") }
     var pass by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf("") }
 
     suspend fun submit(f: PhoneForm): String {
         if (f.tmdb.isNotBlank() || f.sports.isNotBlank() || (Store.settings.tmdbKey.isNotBlank() && f.tmdb.isBlank())) Store.edit {
@@ -177,12 +203,14 @@ fun LoginScreen(first: Boolean) {
         }
         val old = Store.account
         val p = if (f.pass.isBlank() && old != null) old.pass else f.pass
+        // "exempel.com:8080" utan http:// fungerar också.
+        val srv = f.server.trim().trimEnd('/').let { if (it.isNotEmpty() && "://" !in it) "http://$it" else it }
         if (f.server.isBlank() || f.user.isBlank() || p.isBlank()) {
             if (old != null) { status = "Nycklarna är sparade."; return "Nycklarna är sparade." }
             status = "Fyll i server, användarnamn och lösenord."; return status
         }
         status = "Testar inloggningen…"
-        val acc = Account(old?.id ?: ("a" + System.currentTimeMillis().toString(36)), "Mitt konto", f.server, f.user, p)
+        val acc = Account(old?.id ?: ("a" + System.currentTimeMillis().toString(36)), "Mitt konto", srv, f.user.trim(), p)
         return try {
             val info = Xtream.accountInfo(acc)
             if (!info.ok) { status = info.message; return "Inloggningen misslyckades: ${info.message}" }
@@ -205,7 +233,7 @@ fun LoginScreen(first: Boolean) {
 
     Box(Modifier.fillMaxSize().background(C.Bg), contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.width(if (manual) 560.dp else 380.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.Accent), contentAlignment = Alignment.Center) {
                         Text("AIP", color = C.AccentText, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
@@ -216,13 +244,20 @@ fun LoginScreen(first: Boolean) {
                 if (!manual) {
                     Text("1. Anslut mobilen till samma wifi som TV:n.\n2. Skanna QR-koden med mobilens kamera.\n3. Fyll i ditt IPTV-konto och tryck Skicka.",
                         style = MaterialTheme.typography.bodyLarge, color = C.Muted)
+                    Text("Öppnas inte sidan? Jobb- och gästnät stoppar ofta mobilen från att nå TV:n. Välj då Skriv in nedan – du kan skriva med Google TV-appen i mobilen.",
+                        fontSize = 13.sp, color = C.Faint)
                     if (BuildConfig.TMDB_KEY.isBlank() || BuildConfig.SPORTS_KEY.isBlank())
                         Text("Valfritt på samma sida: TMDB-nyckel (affischer, skådespelare) och sport-nyckel (tabeller).", fontSize = 13.sp, color = C.Faint)
-                    if (url != null) Text(url!!.substringBefore("?"), fontSize = 13.sp, color = C.Faint)
-                    PillButton("Skriv in med fjärrkontrollen istället", { manual = true }, focusRequester = fr)
+                    if (url != null) Text("Eller skriv adressen i mobilens webbläsare: " + url!!, fontSize = 13.sp, color = C.Faint)
+                    PillButton("Skriv in (fjärrkontroll eller Google TV-appen)", { manual = true }, focusRequester = fr)
                     if (!first) PillButton("Tillbaka", { Nav.pop() })
                 } else {
-                    TvTextField(server, { server = it }, "Server-adress (t.ex. http://exempel.com:8080)", fr = fr)
+                    TvTextField(link, { v ->
+                        link = v
+                        parseXtreamLink(v)?.let { (sv, us, pw) -> server = sv; user = us; pass = pw; status = "Länken lästes in – tryck Logga in." }
+                    }, "Enklast: klistra in hela M3U-länken från leverantören (get.php?username=…&password=…)", fr = fr)
+                    Text("…eller fyll i fälten var för sig:", fontSize = 12.sp, color = C.Faint)
+                    TvTextField(server, { server = it }, "Server-adress (t.ex. http://exempel.com:8080)")
                     TvTextField(user, { user = it }, "Användarnamn")
                     TvTextField(pass, { pass = it }, if (a0 != null) "Lösenord (tomt = oförändrat)" else "Lösenord", password = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
