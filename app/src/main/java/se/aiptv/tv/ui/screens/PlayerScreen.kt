@@ -1,5 +1,7 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.player.niceTrackName
+import androidx.compose.foundation.lazy.itemsIndexed
 import se.aiptv.tv.data.MetaRepo
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.focus.onFocusChanged
@@ -164,8 +166,10 @@ fun PlayerScreen(pip: Boolean) {
     // Dölj kontrollerna efter 5 s utan knapptryck.
     LaunchedEffect(lastKey, overlay, panel) {
         if (overlay && panel == Panel.None && Player.msg != Msg.Countdown) {
-            delay(if (tabsOpen) 12_000 else if (r?.live == true) 8_000 else 5000)
-            if (System.currentTimeMillis() - lastKey >= 4900) overlay = false
+            // Döljs av sig själv när man inte tryckt på något en stund (nedräkningen börjar om vid varje knapptryck).
+            val wait = if (tabsOpen) 7_000L else if (r?.live == true) 7_000L else 4_000L
+            delay(wait)
+            if (System.currentTimeMillis() - lastKey >= wait - 100) overlay = false
         }
     }
     LaunchedEffect(overlay) { if (!overlay) tabsOpen = false }
@@ -208,7 +212,7 @@ fun PlayerScreen(pip: Boolean) {
             showDecode -> Player.ignoreDecodeIssue()
             showNext -> nextDismissed = true
             panel != Panel.None -> panel = Panel.None
-            tabsOpen -> { tabsOpen = false; try { progressFr.requestFocus() } catch (_: Exception) {} }
+            tabsOpen -> { tabsOpen = false; overlay = false }
             overlay && Player.msg == Msg.None -> overlay = false
             else -> { Player.stop(); Nav.pop() }
         }
@@ -288,7 +292,7 @@ fun PlayerScreen(pip: Boolean) {
         if (showNext) NextEpisodeCard(r, nextFr, Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 40.dp)) { nextDismissed = true }
 
         Player.osd?.let { o ->
-            Text(o, Modifier.align(Alignment.TopCenter).padding(top = 40.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xD9141922)).padding(horizontal = 16.dp, vertical = 8.dp),
+            if (!tabsOpen) Text(o, Modifier.align(Alignment.TopCenter).padding(top = 40.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xD9141922)).padding(horizontal = 16.dp, vertical = 8.dp),
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         }
 
@@ -492,36 +496,47 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
                         }
                     }
                 }
-                Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0x9E1E222C)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Valen rullar i sidled om de inte får plats.
+                LazyRow(Modifier.widthIn(max = 900.dp).clip(RoundedCornerShape(22.dp)).background(Color(0x9E1E222C)),
+                    contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (tab) {
                         0 -> {
-                            OptPill("Börja om", false, { Player.seekTo(0f); setTabs(false) }, fr = optFr, down = progressFr, icon = PIcons.restart)
-                            if (r.favKey.isNotEmpty()) {
+                            item { OptPill("Börja om", false, { Player.seekTo(0f); setTabs(false) }, fr = optFr, down = progressFr, icon = PIcons.restart) }
+                            if (r.favKey.isNotEmpty()) item {
                                 val fav = Actions.isFav(r.favType, r.favKey)
                                 OptPill(if (fav) "Favorit" else "Lägg till favorit", fav, { Toast.show(if (Actions.toggleFav(r.favType, r.favKey)) "Tillagd i favoriter" else "Borttagen från favoriter") }, down = progressFr, icon = PIcons.star)
                             }
-                            val sleepMin = if (SleepTimer.endsAt > 0) ((SleepTimer.endsAt - System.currentTimeMillis()) / 60_000 + 1).toInt() else 0
-                            OptPill(if (sleepMin > 0) "Sovtimer · $sleepMin min" else "Sovtimer", sleepMin > 0, {
-                                val steps = listOf(0, 15, 30, 60, 90, 120); val cur = steps.indexOfFirst { it >= sleepMin }.coerceAtLeast(0)
-                                val nxt = steps[(cur + 1) % steps.size]; SleepTimer.set(nxt); Toast.show(if (nxt == 0) "Sovtimer av" else "Sovtimer: $nxt min")
-                            }, down = progressFr, icon = PIcons.moon)
+                            item {
+                                val sleepMin = if (SleepTimer.endsAt > 0) ((SleepTimer.endsAt - System.currentTimeMillis()) / 60_000 + 1).toInt() else 0
+                                OptPill(if (sleepMin > 0) "Sovtimer · $sleepMin min" else "Sovtimer", sleepMin > 0, {
+                                    val steps = listOf(0, 15, 30, 60, 90, 120); val cur = steps.indexOfFirst { it >= sleepMin }.coerceAtLeast(0)
+                                    val nxt = steps[(cur + 1) % steps.size]; SleepTimer.set(nxt); Toast.show(if (nxt == 0) "Sovtimer av" else "Sovtimer: $nxt min")
+                                }, down = progressFr, icon = PIcons.moon)
+                            }
                         }
                         1 -> {
                             val tracks = Player.subTracks(); val cur = Player.currentSpu
-                            OptPill("Av", cur < 0, { Player.chooseSub(null) }, fr = optFr, down = progressFr)
-                            tracks.forEach { t -> OptPill(t.name, t.id == cur, { Player.chooseSub(t) }, down = progressFr) }
-                            if (cur >= 0) {
-                                OptPill("Texten tidigare", false, { Player.subDelay(-0.1) }, down = progressFr)
-                                OptPill("Texten senare", false, { Player.subDelay(0.1) }, down = progressFr)
-                            }
-                            if (tracks.isEmpty()) Text("Inga undertexter i strömmen", Modifier.padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted)
+                            item { OptPill("Av", cur < 0, { Player.chooseSub(null) }, fr = optFr, down = progressFr) }
+                            items(tracks) { t -> OptPill(niceTrackName(t.name), t.id == cur, { Player.chooseSub(t) }, down = progressFr) }
+                            if (tracks.isEmpty()) item { Text("Inga undertexter i strömmen", Modifier.padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted) }
                         }
                         else -> {
                             val tracks = Player.audioTracks(); val cur = Player.currentAudio
-                            if (tracks.isEmpty()) Text("Inga ljudspår hittades än", Modifier.focusRequester(optFr).focusable().padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted)
-                            tracks.forEachIndexed { i, t -> OptPill(t.name, t.id == cur, { Player.chooseAudio(t) }, fr = if (i == 0) optFr else null, down = progressFr) }
+                            if (tracks.isEmpty()) item { Text("Inga ljudspår hittades än", Modifier.focusRequester(optFr).focusable().padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted) }
+                            itemsIndexed(tracks) { i, t -> OptPill(niceTrackName(t.name), t.id == cur, { Player.chooseAudio(t) }, fr = if (i == 0) optFr else null, down = progressFr) }
                         }
                     }
+                }
+                // Synka undertexten: egen liten rad med värdet i mitten (bara när en undertext är vald).
+                if (tab == 1 && Player.currentSpu >= 0) Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0x9E1E222C)).padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Synka text", Modifier.padding(start = 10.dp), fontSize = 14.sp, color = C.Muted)
+                    OptPill("− 0,1 s", false, { Player.subDelay(-0.1) }, down = progressFr)
+                    val d = Player.subDelaySec
+                    Text((if (d > 0) "+" else if (d < 0) "−" else "") + String.format("%.1f", kotlin.math.abs(d)).replace('.', ',') + " s",
+                        Modifier.widthIn(min = 64.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    OptPill("+ 0,1 s", false, { Player.subDelay(0.1) }, down = progressFr)
+                    if (d != 0f) OptPill("Nollställ", false, { Player.subDelay(0.0, reset = true) }, down = progressFr)
                 }
             }
         }

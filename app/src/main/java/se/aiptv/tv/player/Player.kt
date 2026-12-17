@@ -133,6 +133,7 @@ object Player {
         saveProgress(true)
         cdJob?.cancel(); countdown = 0
         req = r
+        subDelaySec = 0f
         creditsMs = -1L
         decodeIssue = null; forceHw = false
         if (r.next != null && !r.tmdbId.isNullOrBlank() && r.season > 0 && r.episode > 0) scope.launch {
@@ -470,10 +471,14 @@ object Player {
 
     fun chooseAudio(t: Track) { mp.setAudioTrack(t.id); showOsd("Ljud: ${t.name}") }
 
+    /** Undertextens förskjutning i sekunder (visas i menyn). */
+    var subDelaySec by mutableFloatStateOf(0f); private set
+
     fun subDelay(delta: Double, reset: Boolean = false) {
         if (req == null) return
         val nv = if (reset) 0L else mp.spuDelay + (delta * 1_000_000).toLong()
         mp.setSpuDelay(nv)
+        subDelaySec = (nv / 1_000_000.0).toFloat()
         showOsd(if (nv == 0L) "Undertext: ingen förskjutning" else "Undertext " + (if (nv > 0) "+" else "−") + String.format("%.1f", kotlin.math.abs(nv / 1_000_000.0)).replace('.', ',') + " s")
     }
 
@@ -518,4 +523,17 @@ object Decode {
         return "4K HEVC: " + yn(supports("video/hevc", 3840, 2160)) + " · 4K H.264: " + yn(supports("video/avc", 3840, 2160)) +
             " · 4K AV1: " + yn(supports("video/av01", 3840, 2160))
     }
+}
+
+
+/** "Track 4 - [Swedish]" -> "Svenska". Okända namn visas som de är, utan "Track N -". */
+fun niceTrackName(raw: String): String {
+    val lang = Regex("\\[([^\\]]+)]").find(raw)?.groupValues?.get(1) ?: raw.substringAfter(" - ", raw)
+    val map = mapOf("swedish" to "Svenska", "danish" to "Danska", "finnish" to "Finska", "norwegian" to "Norska", "english" to "Engelska",
+        "german" to "Tyska", "french" to "Franska", "spanish" to "Spanska", "italian" to "Italienska", "dutch" to "Nederländska",
+        "polish" to "Polska", "arabic" to "Arabiska", "turkish" to "Turkiska", "russian" to "Ryska", "icelandic" to "Isländska")
+    val key = lang.lowercase().trim()
+    val name = map.entries.firstOrNull { key.startsWith(it.key) }?.value ?: lang.replace(Regex("^Track \\d+\\s*-?\\s*", RegexOption.IGNORE_CASE), "").trim()
+    val extra = Regex("(?i)\\b(sdh|forced|commentary|5\\.1|7\\.1|stereo|ac3|eac3|dts)\\b").findAll(raw).map { it.value.uppercase() }.distinct().joinToString(" ")
+    return (name.ifBlank { raw } + if (extra.isNotBlank()) " · $extra" else "")
 }
