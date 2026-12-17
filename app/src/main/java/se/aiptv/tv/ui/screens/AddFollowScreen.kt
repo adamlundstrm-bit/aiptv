@@ -93,7 +93,7 @@ fun AddFollowScreen() {
             }
             item { Text("Motorsport", style = MaterialTheme.typography.headlineMedium) }
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                se.aiptv.tv.ui.components.ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Chip((if ("Formel 1" in following) "✓ " else "") + "Formel 1", "Formel 1" in following, { add(Follow("f1", "f1", "Formel 1", Sports.f1Keywords, "motorsport")) }) }
                     items(Sports.motorPresets) { (name, kws) ->
                         Chip((if (name in following) "✓ " else "") + name, name in following, { add(Follow("kw:$name", "keyword", name, kws, "motorsport")) })
@@ -103,7 +103,7 @@ fun AddFollowScreen() {
             }
             item { Spacer(Modifier.height(6.dp)); Text("Vintersport", style = MaterialTheme.typography.headlineMedium) }
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                se.aiptv.tv.ui.components.ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         val n = "All vintersport"
                         Chip((if (n in following) "✓ " else "") + n, n in following, { add(Follow("kw:$n", "keyword", n, Sports.allWinterKeywords, "winter")) })
@@ -131,7 +131,7 @@ fun AddFollowScreen() {
                 Text("Lägg in en gratis sport-nyckel (sportapi.ai) under Inställningar → Logga in med mobilen för att få lag, matcher och tabeller.", color = C.Bad, fontSize = 13.sp)
             } else {
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    se.aiptv.tv.ui.components.ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(Sports.leaguePresets) { p -> Chip(p.name, league == p, { league = p }) }
                     }
                 }

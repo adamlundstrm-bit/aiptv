@@ -23,4 +23,6 @@ object Ui {
     /** Luft ovanför sidans innehåll (under menyraden). */
     val top: Dp @Composable @ReadOnlyComposable get() = if (LocalPhone.current) 60.dp else 74.dp
     val phone: Boolean @Composable @ReadOnlyComposable get() = LocalPhone.current
+    /** Sant i datorversionen (Windows). */
+    val desktop: Boolean @Composable @ReadOnlyComposable get() = LocalKeyboardFirst.current
 }

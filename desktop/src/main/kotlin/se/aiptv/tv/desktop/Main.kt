@@ -38,6 +38,7 @@ fun main() {
     val dir = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "AIP TV").apply { mkdirs() }
     val ctx = android.app.Activity(dir)
     CrashLog.install(dir)
+    android.util.Log.file = File(dir, "log.txt")
     Vlc.setup()
     Images.setup(dir)
     Net.init(ctx)

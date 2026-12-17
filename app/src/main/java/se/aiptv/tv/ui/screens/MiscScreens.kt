@@ -162,7 +162,7 @@ fun SearchScreen() {
         if (debounced.isNotBlank() && res.channels.isEmpty() && res.vods.isEmpty() && res.series.isEmpty()) item { Placeholder("Inga träffar på ”$debounced”.") }
         if (res.channels.isNotEmpty()) item {
             RowTitle("Kanaler (${res.channels.size})")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(res.channels, key = { it.key }) { ch ->
                     WideCard(ch.name, ch.logo, { Actions.playChannel(ch) }, width = 180.dp, imageFit = ContentScale.Fit, subtitle = Dedupe.badge(ch), onLongClick = { Nav.push(se.aiptv.tv.ui.Route.Sources(ch)) })
                 }
@@ -171,14 +171,14 @@ fun SearchScreen() {
         }
         if (res.vods.isNotEmpty()) item {
             RowTitle("Filmer (${res.vods.size})")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(res.vods, key = { it.id }) { v -> PosterCard(v.name, v.logo, { Nav.push(se.aiptv.tv.ui.Route.MovieDetail(v)) }, subtitle = v.year) }
             }
             Spacer(Modifier.height(16.dp))
         }
         if (res.series.isNotEmpty()) item {
             RowTitle("Serier (${res.series.size})")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(res.series, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(se.aiptv.tv.ui.Route.SeriesDetail(s)) }, subtitle = s.year) }
             }
         }
@@ -379,7 +379,7 @@ fun WhoScreen(onDone: () -> Unit) {
                     Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         TvTextField(eName, { eName = it.take(20) }, "Namn", fr = fr)
                         Text("Bild", fontSize = 12.sp, color = C.Muted)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
+                        se.aiptv.tv.ui.components.ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
                             items(ProfileIcons) { ic ->
                                 Focusable(onClick = { eIcon = ic }, shape = CircleShape, scale = 1.15f) {
                                     Box(Modifier.size(44.dp).then(if (ic == eIcon) Modifier.border(2.dp, C.Text, CircleShape) else Modifier)) {
@@ -528,7 +528,7 @@ fun SettingsScreen() {
     @Composable
     fun Choice(label: String, options: List<Pair<String, String>>, current: String, set: (String) -> Unit) {
         Text(label, fontSize = 13.sp, color = C.Muted)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(options) { (k, t) -> Chip(t, current == k, { set(k) }) } }
+        se.aiptv.tv.ui.components.ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(options) { (k, t) -> Chip(t, current == k, { set(k) }) } }
     }
 
     // "Ner" från menyraden går till första knappen (som ligger utanför listan så att den alltid finns).

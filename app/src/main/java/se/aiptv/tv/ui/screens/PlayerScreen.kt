@@ -144,6 +144,7 @@ fun PlayerScreen(pip: Boolean) {
     DisposableEffect(Unit) { onDispose { Player.detach() } }
     if (pip || r == null) return
     val phone = Ui.phone
+    val desktop = Ui.desktop
     // Mobil: spelaren vrids till liggande och tar hela skärmen (statusrad och navigeringsfält döljs).
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(phone) {
@@ -242,6 +243,8 @@ fun PlayerScreen(pip: Boolean) {
             panel != Panel.None -> panel = Panel.None
             tabsOpen -> { tabsOpen = false; overlay = false }
             overlay && Player.msg == Msg.None -> overlay = false
+            // Dator: från förhandsrutan i Live-TV fortsätter kanalen i rutan när man lämnar helskärm.
+            LivePreview.keepsPlaying(r) -> Nav.pop()
             else -> { Player.stop(); Nav.pop() }
         }
     }
@@ -280,6 +283,16 @@ fun PlayerScreen(pip: Boolean) {
             }
         }
         .focusRequester(rootFr).focusable()
+        // Dator: när musen rör sig visas kontrollerna (och tillbaka-pilen), som på streamingsajterna.
+        .then(if (desktop) Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    if (awaitPointerEvent().type == androidx.compose.ui.input.pointer.PointerEventType.Move) {
+                        lastKey = System.currentTimeMillis(); if (!overlay && panel == Panel.None) overlay = true
+                    }
+                }
+            }
+        } else Modifier)
         // Pekskärm: tryck visar/döljer kontrollerna, dubbeltryck till vänster/höger spolar 10 s (film och serie).
         .pointerInput(r.live) {
             detectTapGestures(
@@ -350,6 +363,10 @@ fun PlayerScreen(pip: Boolean) {
             else VodOverlay(r, progressFr, tabsOpen, setTabs = { tabsOpen = it }, onTouch = { lastKey = System.currentTimeMillis() })
             if (phone) PhoneControls(r, onTouch = { lastKey = System.currentTimeMillis() }, openTabs = { tabsOpen = true },
                 openSubs = { panel = Panel.Subs })
+            // Dator: tillbaka-pil uppe till vänster, så att man inte behöver Esc.
+            if (desktop) Box(Modifier.align(Alignment.TopStart).padding(24.dp)) {
+                RoundIconBtn(Icons.AutoMirrored.Filled.ArrowBack) { if (LivePreview.keepsPlaying(r)) Nav.pop() else { Player.stop(); Nav.pop() } }
+            }
         }
 
         if (panel != Panel.None) {
