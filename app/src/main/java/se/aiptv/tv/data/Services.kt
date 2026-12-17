@@ -38,6 +38,14 @@ import java.net.URLDecoder
 // ---------------------------------------------------------------------------------------------
 class UpdateInfo(val versionCode: Int, val versionName: String, val apk: String, val notes: String)
 
+/** Avgör om update.json beskriver en nyare version som ska installeras (null = ingen uppdatering). */
+internal fun pickUpdate(j: org.json.JSONObject, currentCode: Int, skippedCode: Int, manual: Boolean): UpdateInfo? {
+    val code = j.optInt("versionCode")
+    val apk = j.optString("apk")
+    if (code <= currentCode || !apk.startsWith("http") || (!manual && code == skippedCode)) return null
+    return UpdateInfo(code, j.optString("versionName"), apk, j.optString("notes"))
+}
+
 sealed class UpdState {
     data object Idle : UpdState()
     data class Found(val u: UpdateInfo) : UpdState()
@@ -68,11 +76,7 @@ object Updater {
         return try {
             val j = Net.obj(BuildConfig.UPDATE_URL + (if ('?' in BuildConfig.UPDATE_URL) "&" else "?") + "t=" + System.currentTimeMillis())
             Store.edit { settings.lastUpdateCheck = System.currentTimeMillis() }
-            val code = j.optInt("versionCode")
-            if (code > BuildConfig.VERSION_CODE && j.optString("apk").startsWith("http") && (manual || code != skippedCode)) {
-                val u = UpdateInfo(code, j.optString("versionName"), j.optString("apk"), j.optString("notes"))
-                state = UpdState.Found(u); u
-            } else null
+            pickUpdate(j, BuildConfig.VERSION_CODE, skippedCode, manual)?.also { state = UpdState.Found(it) }
         } catch (e: Exception) { Log.e(e); null }
     }
 
