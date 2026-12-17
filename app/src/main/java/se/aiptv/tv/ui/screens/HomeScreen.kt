@@ -376,8 +376,12 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
         Crossfade(targetState = heroBg, animationSpec = tween(700), label = "hero") { bg ->
             if (bg != null) HeroImage(bg, h?.vod?.logo ?: h?.series?.cover) else Box(Modifier.fillMaxSize())
         }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 520f)))
+        // Toningarna var satta i bildpunkter för TV:n (2 bildpunkter per dp). På datorn (ofta 1 per dp) hamnade den nedre
+        // toningens start under kortets nederkant, och då täcktes hela bilden. Datorn räknar därför i dp.
+        val dens = androidx.compose.ui.platform.LocalDensity.current.density
+        val px = if (Ui.desktop) dens / 2f else 1f
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f * px)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 520f * px)))
         if (h == null) { Placeholder("Laddar…", Modifier.align(Alignment.Center)); return@Box }
         Column(Modifier.align(Alignment.BottomStart).padding(start = Ui.edge, end = if (phone) Ui.edge else 0.dp, bottom = if (phone) 30.dp else 24.dp).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(listOfNotNull(h.label, meta?.genres?.split(", ")?.firstOrNull()?.uppercase(), h.year.ifBlank { null }).joinToString(" · "),
