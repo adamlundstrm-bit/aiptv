@@ -86,7 +86,8 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "se.aiptv.tv.desktop.MainKt"
-        jvmArgs += listOf("-Xmx1g", "-Dfile.encoding=UTF-8")
+        // Kraschar Java själv (t.ex. i VLC) skrivs en logg i installationsmappen (%LOCALAPPDATA%\AIP TV).
+        jvmArgs += listOf("-Xmx1g", "-Dfile.encoding=UTF-8", "-XX:ErrorFile=\$ROOTDIR/krasch-%p.log")
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "AIP TV"

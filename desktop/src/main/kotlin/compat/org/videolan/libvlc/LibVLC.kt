@@ -103,17 +103,22 @@ class MediaPlayer(vlc: LibVLC) {
     fun setSpuDelay(d: Long): Boolean { p.subpictures().setDelay(d); return true }
 
     // ---------- Bildrutor: VLC skriver BGRA-pixlar som visas i Compose ----------
-    private var w = 0; private var h = 0
-    private val bitmaps = arrayOfNulls<Bitmap>(2); private var flip = 0
-    private var bytes = ByteArray(0)
+    // VLC:s tråd kopierar bara pixlarna till en ledig byte-buffert. Bitmapparna ändras och ritas enbart på
+    // gränssnittets tråd. Förut skrev VLC-tråden direkt i en bitmapp som gränssnittet kunde läsa samtidigt
+    // (t.ex. medan fönstret gick till helskärm), och då kraschade hela appen utan felmeddelande.
+    @Volatile private var w = 0
+    @Volatile private var h = 0
+    @Volatile private var gen = 0
+    private val bitmaps = arrayOfNulls<Bitmap>(2); private var flip = 0; private var bmpGen = -1
+    private val free = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
 
     private inner class Formats : BufferFormatCallback {
         override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat {
             // Högst 1920 bredd: VLC skalar ner 4K, så att datorn inte behöver flytta fyra gånger så många pixlar.
             val scale = minOf(1.0, 1920.0 / sourceWidth.coerceAtLeast(1))
             w = (sourceWidth * scale).toInt().coerceAtLeast(2); h = (sourceHeight * scale).toInt().coerceAtLeast(2)
-            bytes = ByteArray(w * h * 4)
-            for (i in 0..1) bitmaps[i] = Bitmap().apply { allocPixels(ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL)) }
+            free.clear(); repeat(3) { free.add(ByteArray(w * h * 4)) }
+            gen++
             return RV32BufferFormat(w, h)
         }
         override fun allocatedBuffers(buffers: Array<out ByteBuffer>) {}
@@ -121,13 +126,27 @@ class MediaPlayer(vlc: LibVLC) {
 
     private inner class Renderer : RenderCallback {
         override fun display(mp: VMediaPlayer, nativeBuffers: Array<out ByteBuffer>, format: BufferFormat) {
-            val l = layout ?: return
-            val bmp = bitmaps[flip] ?: return
-            flip = 1 - flip
+            if (layout == null) return
+            val fw = w; val fh = h; val g = gen
+            // Ingen ledig buffert = gränssnittet hänger inte med just nu: hoppa över bildrutan.
+            val bytes = free.poll() ?: return
+            if (bytes.size != fw * fh * 4) return
             val buf = nativeBuffers[0]; buf.rewind(); buf.get(bytes, 0, minOf(bytes.size, buf.remaining()))
-            bmp.installPixels(bytes)
-            val img = bmp.asComposeImageBitmap()
-            SwingUtilities.invokeLater { l.frame = img }
+            SwingUtilities.invokeLater {
+                try {
+                    val l = layout
+                    if (l != null && g == gen) {
+                        if (bmpGen != g) {
+                            for (i in 0..1) { bitmaps[i] = Bitmap().apply { allocPixels(ImageInfo(fw, fh, ColorType.BGRA_8888, ColorAlphaType.PREMUL)) } }
+                            bmpGen = g
+                        }
+                        val bmp = bitmaps[flip]!!
+                        flip = 1 - flip
+                        bmp.installPixels(bytes)
+                        l.frame = bmp.asComposeImageBitmap()
+                    }
+                } finally { if (g == gen) free.add(bytes) }
+            }
         }
     }
 }
