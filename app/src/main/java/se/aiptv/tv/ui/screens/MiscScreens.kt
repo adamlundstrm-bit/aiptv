@@ -1,5 +1,9 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.TopBarDown
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -118,12 +122,14 @@ fun SearchScreen() {
     LaunchedEffect(Unit) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
     var debounced by remember { mutableStateOf(SearchUi.q) }
     LaunchedEffect(SearchUi.q) { delay(300); debounced = SearchUi.q }
-    val res = remember(debounced, Library.live, Library.vod, Library.series) { Library.search(debounced) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 74.dp, bottom = 40.dp)) {
-        item {
-            TvTextField(SearchUi.q, { SearchUi.q = it }, "Sök kanal, film eller serie", Modifier.padding(horizontal = 48.dp).widthIn(max = 600.dp), fr = fr)
-            Spacer(Modifier.height(18.dp))
-        }
+    val res by produceState(Library.SearchResult(emptyList(), emptyList(), emptyList()), debounced, Library.live, Library.vod, Library.series) {
+        value = withContext(Dispatchers.Default) { Library.search(debounced) }
+    }
+    DisposableEffect(Unit) { TopBarDown.target = fr; onDispose { if (TopBarDown.target === fr) TopBarDown.target = null } }
+    Column(Modifier.fillMaxSize().padding(top = 92.dp)) {
+        TvTextField(SearchUi.q, { SearchUi.q = it }, "Sök kanal, film eller serie (letar i alla länder)", Modifier.padding(horizontal = 48.dp).widthIn(max = 600.dp), fr = fr)
+        Spacer(Modifier.height(18.dp))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
         if (debounced.isNotBlank() && res.channels.isEmpty() && res.vods.isEmpty() && res.series.isEmpty()) item { Placeholder("Inga träffar på ”$debounced”.") }
         if (res.channels.isNotEmpty()) item {
             RowTitle("Kanaler (${res.channels.size})")
@@ -147,6 +153,7 @@ fun SearchScreen() {
                 items(res.series, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(se.aiptv.tv.ui.Route.SeriesDetail(s)) }, subtitle = s.year) }
             }
         }
+    }
     }
 }
 
@@ -387,20 +394,25 @@ fun SettingsScreen() {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(options) { (k, t) -> Chip(t, current == k, { set(k) }) } }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 74.dp, start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text("Inställningar", style = MaterialTheme.typography.headlineLarge) }
-        item {
+    // "Ner" från menyraden går till första knappen (som ligger utanför listan så att den alltid finns).
+    val firstFr = remember { FocusRequester() }
+    DisposableEffect(Unit) { TopBarDown.target = firstFr; onDispose { if (TopBarDown.target === firstFr) TopBarDown.target = null } }
+
+    Column(Modifier.fillMaxSize().padding(top = 92.dp)) {
+        Column(Modifier.padding(start = 48.dp, end = 48.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Inställningar", style = MaterialTheme.typography.headlineLarge)
             Group("Konto") {
                 val a = Store.account
                 Text(if (a != null) "${Xtream.base(a)} · ${a.user}" else "Inget konto", color = C.Muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton("Logga in med mobilen (konto och nycklar)", { Nav.push(se.aiptv.tv.ui.Route.Login) }, primary = true)
+                    PillButton("Logga in med mobilen (konto och nycklar)", { Nav.push(se.aiptv.tv.ui.Route.Login) }, primary = true, focusRequester = firstFr)
                     PillButton("Profiler", { Nav.push(se.aiptv.tv.ui.Route.Who) })
                 }
                 fun keyState(own: String, built: String) = if (own.isNotBlank()) "egen" else if (built.isNotBlank()) "inbyggd" else "saknas"
                 Text("TMDB-nyckel: " + keyState(s.tmdbKey, BuildConfig.TMDB_KEY) + "   ·   Sport-nyckel: " + keyState(s.sportsKey, BuildConfig.SPORTS_KEY), fontSize = 13.sp, color = C.Faint)
             }
         }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Group("Undertexter") {
                 Choice("Undertexter som följer med strömmen", listOf("auto" to "Visa på mitt språk (som på TV:n)", "off" to "Av som standard"), s.subMode) { v -> Store.edit { settings.subMode = v } }
@@ -454,5 +466,6 @@ fun SettingsScreen() {
                 Text("IMDb-betyg: data från IMDb, för personligt bruk. Beskrivningar och bilder: TMDB. F1: Jolpica. Hockey: API-Sports.", fontSize = 11.sp, color = C.Faint)
             }
         }
+    }
     }
 }
