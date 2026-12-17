@@ -1,5 +1,20 @@
 package se.aiptv.tv.ui.screens
 
+import androidx.compose.ui.text.font.FontWeight
+import se.aiptv.tv.ui.components.Focusable
+import se.aiptv.tv.ui.components.Tag
+import se.aiptv.tv.ui.Toast
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
+import se.aiptv.tv.data.VodLib
+import se.aiptv.tv.data.Series
+import se.aiptv.tv.data.Discover
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,43 +85,31 @@ fun HomeScreen() {
         return
     }
 
-    // Utvald titel: senast påbörjade film, annars en ny film i en prioriterad kategori.
-    val featured: Vod? = remember(vod, d.resume.size) {
-        val resumed = d.resume.entries.filter { it.key.startsWith("m") }.maxByOrNull { it.value.at }?.key?.drop(1)?.toIntOrNull()
-        resumed?.let { vod?.byId?.get(it) } ?: Library.preferredVod(40).filter { !it.logo.isNullOrBlank() }.maxByOrNull { it.rating }
-    }
-    var meta by remember(featured) { mutableStateOf<Meta?>(null) }
-    LaunchedEffect(featured) { featured?.let { meta = MetaRepo.get("movie", it.name, it.year, it.tmdb) } }
+    // Toppkortet: roterar mellan det du håller på med och det som är populärt på streamingtjänsterna.
+    val heroes = remember(vod, series, Discover.rows, d.resume.size, Store.viewer.id) { buildHeroes(vod, d) }
     val topRated = remember(vod, Store.viewer.id) { vod?.topRated?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
     val newVodList = remember(vod, Store.viewer.id) { Library.preferredVod(30) }
     val newSeriesList = remember(series, Store.viewer.id) { Library.preferredSeries(30) }
+    val uhdList = remember(vod, Store.viewer.id) { vod?.uhd?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
     val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { playFr.requestFocus() } catch (_: Exception) {} }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-        item {
-            Box(Modifier.fillMaxWidth().height(400.dp)) {
-                val bg = meta?.backdrop ?: featured?.logo
-                if (bg != null) AsyncImage(bg, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f)))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 450f)))
-                if (featured != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 24.dp).widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(listOfNotNull("FILM", meta?.genres?.split(", ")?.firstOrNull()?.uppercase(), featured.year.ifBlank { null }).joinToString(" · "),
-                        color = C.Muted, fontSize = 12.sp, letterSpacing = 2.sp)
-                    Text(meta?.title?.ifBlank { null } ?: MetaRepo.cleanTitle(featured.name), style = MaterialTheme.typography.displayLarge.copy(fontSize = 46.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Imdb.rating(meta?.imdbId)?.let { (r, v) -> ImdbBadge(r, v) }
-                        meta?.runtime?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Muted, fontSize = 13.sp) }
-                    }
-                    meta?.overview?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val r = d.resume["m${featured.id}"]
-                        PillButton(if (r != null) "Fortsätt" else "Spela", { Actions.playMovie(featured, featured.ext, false, meta?.backdrop) }, primary = true, focusRequester = playFr,
-                            leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
-                        PillButton("Mer info", { Nav.push(Route.MovieDetail(featured)) })
-                    }
-                }
+        item { HeroCarousel(heroes, playFr) }
+
+        // Sport just nu: pågående sändningar på (svenska) sportkanaler – dina lag först.
+        val nowMs = System.currentTimeMillis()
+        val followLive = Sports.visible().filter { it.liveNow }
+        val guideLive = Sports.sportGuide.filter { it.liveNow }
+        val sportNow = (followLive + guideLive).distinctBy { (it.channel?.key ?: it.channelName) + it.title }.take(20)
+        val sportLater = if (sportNow.isEmpty()) Sports.sportGuide.filter { it.start in nowMs..(nowMs + 8 * 3_600_000L) }
+            .distinctBy { (it.channel?.key ?: "") + it.title }.take(20) else emptyList()
+        if (sportNow.isNotEmpty() || sportLater.isNotEmpty()) item {
+            RowTitle(if (sportNow.isNotEmpty()) "Sport just nu" else "Sport senare idag")
+            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                items(sportNow.ifEmpty { sportLater }) { b -> SportNowCard(b) }
             }
+            Spacer(Modifier.height(18.dp))
         }
 
         // Fortsätt titta
@@ -169,6 +172,38 @@ fun HomeScreen() {
             Spacer(Modifier.height(18.dp))
         }
 
+        // Populärt på streamingtjänsterna – bara det som finns i ditt bibliotek.
+        Discover.rows.forEach { (p, list) ->
+            item {
+                Row(Modifier.padding(start = 48.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.name, Modifier.clip(RoundedCornerShape(6.dp)).background(Color(p.color)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                    Text("  Populärt just nu", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
+                }
+                LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    items(list.withIndex().toList(), key = { it.value.tmdbId.toString() + "/" + it.index }) { (i, x) ->
+                        PosterCard(x.title, x.poster ?: x.vod?.logo ?: x.series?.cover, {
+                            x.vod?.let { v -> Nav.push(Route.MovieDetail(v)) } ?: x.series?.let { sr -> Nav.push(Route.SeriesDetail(sr)) }
+                        }, subtitle = (if (x.series != null) "Serie" else "Film") + if (x.year.isNotBlank()) " · " + x.year else "",
+                            badge = "${i + 1}", badgeColor = Color(p.color))
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+        }
+
+        // Nyheter i 4K
+        if (uhdList.isNotEmpty()) item {
+            RowTitle("Nyheter i 4K")
+            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                items(uhdList, key = { it.id }) { v ->
+                    PosterCard(MetaRepo.cleanTitle(v.name).ifBlank { v.name }, v.logo, { Nav.push(Route.MovieDetail(v)) }, subtitle = v.year, badge = "4K",
+                        progress = d.resume["m${v.id}"]?.let { (it.t / it.d).toFloat() })
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+
         if (topRated.isNotEmpty()) item {
             RowTitle("Högst betyg")
             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -207,5 +242,118 @@ fun whenText(t: Long): String {
         0 -> "Idag $hm"
         1 -> "Imorgon $hm"
         else -> SimpleDateFormat("EEE d MMM", Locale("sv", "SE")).format(t).replaceFirstChar { it.uppercase() } + " " + hm
+    }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Toppkortet (roterar) och sportkort.
+// ---------------------------------------------------------------------------------------------
+class HeroItem(val title: String, val year: String, val overview: String, val backdrop: String?, val label: String,
+               val vod: Vod?, val series: Series?, val tmdbId: String?)
+
+/** Det du senast påbörjade först, sedan de populäraste titlarna från varje streamingtjänst, annars bästa filmerna. */
+private fun buildHeroes(vod: VodLib?, d: se.aiptv.tv.data.ViewerData): List<HeroItem> {
+    val out = ArrayList<HeroItem>()
+    d.resume.entries.filter { it.key.startsWith("m") }.maxByOrNull { it.value.at }?.let { e ->
+        vod?.byId?.get(e.key.drop(1).toIntOrNull() ?: -1)?.let { v -> out += HeroItem(MetaRepo.cleanTitle(v.name), v.year, "", null, "FORTSÄTT TITTA", v, null, v.tmdb) }
+    }
+    val rows = Discover.rows
+    for (i in 0 until 3) for ((p, list) in rows) {
+        list.filter { !it.backdrop.isNullOrBlank() }.getOrNull(i)?.let { it ->
+            if (out.none { o -> (o.vod != null && o.vod.id == it.vod?.id) || (o.series != null && o.series.id == it.series?.id) })
+                out += HeroItem(it.title, it.year, it.overview, it.backdrop, "POPULÄRT PÅ ${p.name.uppercase()}", it.vod, it.series, it.tmdbId.toString())
+        }
+    }
+    if (out.size < 3) Library.preferredVod(40).filter { !it.logo.isNullOrBlank() }.sortedByDescending { it.rating }.take(5 - out.size).forEach { v ->
+        out += HeroItem(MetaRepo.cleanTitle(v.name), v.year, "", null, "FILM", v, null, v.tmdb)
+    }
+    return out.take(8)
+}
+
+@Composable
+private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester) {
+    val ctx = LocalContext.current
+    var idx by remember(items.size) { mutableIntStateOf(0) }
+    var paused by remember { mutableStateOf(false) }
+    // Byter titel var tionde sekund – men inte medan man står på knapparna.
+    LaunchedEffect(items.size, paused) {
+        if (items.size < 2 || paused) return@LaunchedEffect
+        while (true) { delay(10_000); idx = (idx + 1) % items.size }
+    }
+    val h = items.getOrNull(idx)
+    var meta by remember(h) { mutableStateOf<Meta?>(null) }
+    LaunchedEffect(h) { h?.let { meta = MetaRepo.get(if (it.series != null) "tv" else "movie", it.title, it.year, it.tmdbId) } }
+    Box(Modifier.fillMaxWidth().height(420.dp)) {
+        Crossfade(targetState = h?.backdrop ?: meta?.backdrop ?: h?.vod?.logo ?: h?.series?.cover, animationSpec = tween(700), label = "hero") { bg ->
+            if (bg != null) AsyncImage(bg, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 470f)))
+        if (h == null) { Placeholder("Laddar…", Modifier.align(Alignment.Center)); return@Box }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 24.dp).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(listOfNotNull(h.label, meta?.genres?.split(", ")?.firstOrNull()?.uppercase(), h.year.ifBlank { null }).joinToString(" · "),
+                color = C.Accent, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+            Text(meta?.title?.ifBlank { null } ?: h.title, style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Imdb.rating(meta?.imdbId)?.let { (r, v) -> ImdbBadge(r, v) }
+                meta?.runtime?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Muted, fontSize = 13.sp) }
+            }
+            (meta?.overview?.ifBlank { null } ?: h.overview.ifBlank { null })?.let {
+                Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.onFocusChanged { paused = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val v = h.vod
+                if (v != null) {
+                    val r = Store.d.resume["m${v.id}"]
+                    PillButton(if (r != null) "Fortsätt" else "Spela", { Actions.playMovie(v, v.ext, false, meta?.backdrop ?: h.backdrop) }, primary = true, focusRequester = playFr,
+                        leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
+                    PillButton("Mer info", { Nav.push(Route.MovieDetail(v)) })
+                } else h.series?.let { sr ->
+                    PillButton("Visa serien", { Nav.push(Route.SeriesDetail(sr)) }, primary = true, focusRequester = playFr,
+                        leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
+                }
+                meta?.trailer?.let { key ->
+                    PillButton("Trailer", {
+                        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$key"))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try { ctx.startActivity(i) } catch (_: Exception) { Toast.show("Ingen app för YouTube hittades på TV:n") }
+                    })
+                }
+            }
+        }
+        // Prickar som visar var i rotationen man är.
+        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items.indices.forEach { i ->
+                Box(Modifier.size(if (i == idx) 22.dp else 8.dp, 8.dp).clip(RoundedCornerShape(4.dp)).background(if (i == idx) C.Text else Color(0x55FFFFFF)))
+            }
+        }
+    }
+}
+
+/** Sportkort: kanalens logga, LIVE-märke, programmets titel och (för lag du följer) lagets logga. */
+@Composable
+private fun SportNowCard(b: se.aiptv.tv.data.Broadcast) {
+    val follow = Store.d.follows.firstOrNull { it.id == b.followId }
+    Focusable(onClick = { if (b.channel != null && b.liveNow) Actions.playChannel(b.channel) else if (b.channel != null) Toast.show("Börjar ${whenText(b.start)} på ${b.channel.name}") },
+        modifier = Modifier.width(260.dp).height(146.dp), shape = RoundedCornerShape(14.dp)) {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(
+            if (b.liveNow) listOf(Color(0xFF5A1018), Color(0xFF1B1D2A)) else listOf(Color(0xFF1E2B45), Color(0xFF151A24)))))
+        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val logo = b.channel?.logo
+                if (!logo.isNullOrBlank()) Box(Modifier.size(54.dp, 32.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF)).padding(4.dp)) {
+                    AsyncImage(logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.weight(1f))
+                if (follow != null && follow.logo.isNotBlank()) AsyncImage(follow.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.size(32.dp))
+                if (b.liveNow) Tag("LIVE", C.Live)
+            }
+            Column {
+                Text(b.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text((if (b.liveNow) "${hm(b.start)}–${hm(b.end)}" else whenText(b.start)) + " · " + (b.channel?.name ?: b.channelName),
+                    fontSize = 12.sp, color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }

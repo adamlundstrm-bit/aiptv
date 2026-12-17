@@ -21,6 +21,12 @@ class VodLib(val cats: List<Category>, val items: List<Vod>) {
     val preferred: List<Vod> = items.sortedWith(compareBy<Vod> { it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999 }.thenByDescending { it.added }).take(600)
     val newest: List<Vod> = items.sortedByDescending { it.added }.take(600)
     val topRated: List<Vod> = items.filter { it.rating >= 7f && !it.logo.isNullOrBlank() }.sortedByDescending { it.rating }.take(200)
+    /** Filmer i 4K/UHD – i namnet eller i kategorin – nyast först. */
+    val uhd: List<Vod> = run {
+        val re = Regex("(?<![a-z0-9])(4k|uhd|2160p?)(?![a-z0-9])", RegexOption.IGNORE_CASE)
+        val uhdCats = cats.filter { re.containsMatchIn(it.name) }.map { it.id }.toSet()
+        items.filter { v -> re.containsMatchIn(v.name) || v.cats.any { it in uhdCats } }.sortedByDescending { it.added }.take(300)
+    }
 }
 class SeriesLib(val cats: List<Category>, val items: List<Series>) {
     val byId = items.associateBy { it.id }

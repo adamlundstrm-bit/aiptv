@@ -183,12 +183,15 @@ fun Tag(text: String, color: Color = C.Text.copy(alpha = 0.16f), textColor: Colo
 fun PosterCard(
     title: String, image: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 140.dp,
     subtitle: String? = null, progress: Float? = null, watched: Boolean = false, onLongClick: (() -> Unit)? = null, onFocus: (() -> Unit)? = null,
+    badge: String? = null, badgeColor: Color = Color(0xFFF5A524),
 ) {
     Column(modifier.width(width)) {
         Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = onFocus, modifier = Modifier.width(width).height(width * 1.5f), shape = RoundedCornerShape(12.dp), bg = C.Panel2) {
             Text(title, Modifier.align(Alignment.Center).padding(10.dp), color = C.Faint, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 4)
             if (!image.isNullOrBlank()) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (progress != null) ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp))
+            if (badge != null) Text(badge, Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(badgeColor).padding(horizontal = 6.dp, vertical = 2.dp),
+                color = if (badgeColor == Color(0xFFF5A524)) Color(0xFF1A1200) else Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
             if (watched) Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(20.dp).clip(CircleShape).background(C.Ok), contentAlignment = Alignment.Center) {
                 Text("✓", color = Color(0xFF002010), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }

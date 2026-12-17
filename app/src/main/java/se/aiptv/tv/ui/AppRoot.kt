@@ -98,6 +98,9 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
         try { Xtream.accountInfo(account) } catch (_: Exception) {}
         launch { delay(15_000); Imdb.ensure() }   // efter biblioteket, så att TV:n inte gör allt på en gång
         launch { Sports.refreshBroadcasts() }
+        launch { se.aiptv.tv.data.Discover.load() }
+        // Programguiden läses om varannan timme så att "Sport just nu" och dina matcher hålls aktuella.
+        launch { while (true) { delay(2 * 3_600_000L); Sports.refreshBroadcasts(); se.aiptv.tv.data.Discover.load() } }
     }
 
     // Uppdateringar: kolla direkt vid start och sedan var tredje timme.

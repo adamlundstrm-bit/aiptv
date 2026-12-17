@@ -34,7 +34,7 @@ object MetaRepo {
         else ("https://api.themoviedb.org/3$path?api_key=$key&language=sv-SE$extra" to emptyMap())
     }
 
-    private suspend fun tmdb(path: String, extra: String = ""): JSONObject {
+    suspend fun tmdb(path: String, extra: String = ""): JSONObject {
         val (u, h) = tmdbUrl(path, extra)
         return Net.obj(u, h)
     }

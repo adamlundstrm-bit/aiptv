@@ -250,8 +250,7 @@ object Sports {
     /** Laddar ner hela programguiden (högst var 6:e timme) och plockar ut det som matchar det du följer. */
     suspend fun refreshBroadcasts(force: Boolean = false) = epgLock.withLock {
         val a = Store.account ?: return@withLock
-        val matchers = followMatchers()
-        if (matchers.isEmpty()) { broadcasts = emptyList(); return@withLock }
+        val matchers = followMatchers()   // tom lista går bra – programguiden läses ändå för "Sport just nu"
         epgStatus = "Söker i programguiden…"
         try {
             val f = withContext(Dispatchers.IO) {
@@ -261,15 +260,38 @@ object Sports {
                 }
                 file
             }
-            broadcasts = withContext(Dispatchers.Default) { parseXmltv(f, matchers) }
+            val (b, sg) = withContext(Dispatchers.Default) { parseXmltv(f, matchers) }
+            broadcasts = b; sportGuide = sg
             epgStatus = ""
         } catch (e: Exception) {
             Log.e(e); epgStatus = "Programguiden kunde inte hämtas: ${e.message}"
         }
     }
 
-    private fun parseXmltv(file: File, matchers: List<Pair<Follow, List<Regex>>>): List<Broadcast> {
+    /** Allt som sänds på svenska sportkanaler det närmaste dygnet (för "Sport just nu" på startsidan). */
+    var sportGuide by mutableStateOf<List<Broadcast>>(emptyList()); private set
+
+    private val SPORT_CH = Regex("sport|eurosport|v sport|viasat|c more|tv4 fotboll|tv4 hockey|hockey|fotboll|golf|motor|sportkanalen|dazn", RegexOption.IGNORE_CASE)
+
+    /** Sportkanaler i listan: kategori eller namn med sport i, och svenska om "bara svenska kanaler" gäller. */
+    private fun sportChannels(): Map<String, Channel> {
+        val l = Library.live ?: return emptyMap()
+        val sportCats = l.cats.filter { SPORT_CH.containsMatchIn(it.name) }.map { it.id }.toSet()
+        val sweOnly = Store.settings.sportSweOnly && Library.hasSwedish()
+        val out = HashMap<String, Channel>()
+        for (ch in l.channels) {
+            val epg = ch.epgId?.lowercase() ?: continue
+            if (!(ch.cats.any { it in sportCats } || SPORT_CH.containsMatchIn(ch.name))) continue
+            if (sweOnly && !Library.isSwedish(ch)) continue
+            if (!out.containsKey(epg)) out[epg] = ch
+        }
+        return out
+    }
+
+    private fun parseXmltv(file: File, matchers: List<Pair<Follow, List<Regex>>>): Pair<List<Broadcast>, List<Broadcast>> {
         val now = System.currentTimeMillis()
+        val sportCh = sportChannels()
+        val guide = ArrayList<Broadcast>()
         val fmt = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
         val names = HashMap<String, String>()
         val found = ArrayList<Broadcast>()
@@ -306,6 +328,9 @@ object Sports {
                             "channel" -> curChan = null
                             "programme" -> {
                                 inProg = false
+                                if (title.length > 2 && stop > now && start < now + 86_400_000L) sportCh[progChan.lowercase()]?.let { ch ->
+                                    guide += Broadcast(title, start, stop, ch, ch.name, "")
+                                }
                                 if (stop > now - 3_600_000L && start < now + 8 * 86_400_000L && title.isNotEmpty()) {
                                     for ((f, regs) in matchers) {
                                         if (regs.none { it.containsMatchIn(title) }) continue
@@ -327,7 +352,7 @@ object Sports {
         }
         // Samma sändning på flera kanaler: behåll kanaler som finns i listan först.
         return found.sortedWith(compareBy<Broadcast> { it.start }.thenBy { if (it.channel != null) 0 else 1 })
-            .distinctBy { it.followId + it.title + it.start + (it.channel?.key ?: it.channelName) }
+            .distinctBy { it.followId + it.title + it.start + (it.channel?.key ?: it.channelName) } to guide.sortedBy { it.start }
     }
 
     private fun parseTime(fmt: SimpleDateFormat, s: String?): Long {
