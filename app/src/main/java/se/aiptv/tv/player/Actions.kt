@@ -15,6 +15,20 @@ import se.aiptv.tv.data.Xtream
 class Episode(val id: String, val season: String, val num: Int, val title: String, val ext: String, val plot: String, val image: String?, val duration: String)
 
 /** Det som händer när man trycker "spela", favoritmarkerar m.m. */
+/** Kanallistan man valde kanalen från – kanal upp/ner och kanalmenyn i spelaren följer den. */
+object Zap {
+    var list: List<se.aiptv.tv.data.Channel> = emptyList()
+    var title: String = "Kanaler"
+    fun listFor(cur: se.aiptv.tv.data.Channel?): List<se.aiptv.tv.data.Channel> {
+        if (cur != null && list.any { it.key == cur.key }) return list
+        // Startad från startsidan, sport eller sök: använd en kategori som kanalen ligger i (svensk först).
+        val lib = se.aiptv.tv.data.Library.live ?: return list
+        val cat = cur?.let { c -> lib.cats.filter { it.id in c.cats }.let { cs -> cs.firstOrNull { it.swedish } ?: cs.firstOrNull() } }
+        return (if (cat != null) se.aiptv.tv.data.Library.channelsIn(cat.id) else se.aiptv.tv.data.Library.channelsIn("all"))
+            .also { list = it; title = cat?.name ?: "Alla kanaler" }
+    }
+}
+
 object Actions {
     /** Navigering: sätts av MainActivity så att spelaren öppnas i helskärm. */
     var openPlayer: (() -> Unit)? = null

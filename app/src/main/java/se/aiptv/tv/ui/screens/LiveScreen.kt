@@ -74,6 +74,13 @@ fun LiveScreen() {
         value = withContext(Dispatchers.Default) { Library.channelsIn(LiveUi.cat) }
     }
     var focused by remember { mutableStateOf<Channel?>(null) }
+    // Spelaren byter kanal inom just den här listan.
+    LaunchedEffect(channels, LiveUi.cat) {
+        if (channels.isNotEmpty()) {
+            se.aiptv.tv.player.Zap.list = channels
+            se.aiptv.tv.player.Zap.title = when (LiveUi.cat) { "fav" -> "Favoriter"; "hist" -> "Senast sedda"; "all" -> "Alla kanaler"; else -> cats.firstOrNull { it.id == LiveUi.cat }?.name ?: "Kanaler" }
+        }
+    }
 
     Row(Modifier.fillMaxSize().padding(top = 74.dp, start = 40.dp, end = 32.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         // Kategorier (SE och SCA först)

@@ -367,6 +367,8 @@ object Player {
         if (userSub) return
         val tracks = subTracks()
         if (tracks.isEmpty()) return
+        // Live-TV (och "från början"): ingen automatisk text-TV-text – bara om man själv väljer den.
+        if (r.live || r.timeshift) { if (currentSpu >= 0) mp.setSpuTrack(-1); return }
         val pref = Store.d.subPref[r.subKey]
         val s = Store.settings
         if (pref == "off" || (pref == null && s.subMode == "off")) { if (currentSpu >= 0) mp.setSpuTrack(-1); return }
@@ -384,7 +386,8 @@ object Player {
         userSub = true
         mp.setSpuTrack(t?.id ?: -1)
         val pref = if (t == null) "off" else aliases.entries.firstOrNull { matches(t.name + " " + t.info, it.value) }?.key
-        Store.edit {
+        // På live-TV gäller valet bara just nu, det sparas inte.
+        if (!r.live && !r.timeshift) Store.edit {
             if (pref == null) { Store.d.subPref.remove(r.subKey) } else { Store.d.subPref[r.subKey] = pref }
         }
         showOsd(if (t == null) "Undertexter av" else "Undertext: ${t.name}")

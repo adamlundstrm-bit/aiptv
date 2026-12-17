@@ -159,12 +159,12 @@ fun PlayerScreen(pip: Boolean) {
 
     fun zap(delta: Int) {
         val cur = Player.req?.channel ?: return
-        val list = Library.channelsIn(LiveUi.cat).ifEmpty { Library.channelsIn("all") }
+        val list = se.aiptv.tv.player.Zap.listFor(cur)
         val i = list.indexOfFirst { it.key == cur.key }
         if (list.isEmpty()) return
         val next = list[((if (i < 0) 0 else i + delta) % list.size + list.size) % list.size]
         Actions.playChannel(next)
-        Player.showOsd((if (next.num > 0) "${next.num}  " else "") + next.name)
+        Player.showOsd((if (next.num > 0) "${next.num}  " else "") + next.name + "   ·   " + se.aiptv.tv.player.Zap.title)
     }
 
     BackHandler(enabled = true) {
@@ -199,8 +199,10 @@ fun PlayerScreen(pip: Boolean) {
             // Kontrollerna är dolda: piltangenter gör snabbval.
             when (code) {
                 AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER -> { overlay = true; true }
-                AKeyEvent.KEYCODE_DPAD_UP, AKeyEvent.KEYCODE_DPAD_DOWN -> { if (r.live) { overlay = true; panel = Panel.Guide } else overlay = true; true }
-                AKeyEvent.KEYCODE_DPAD_LEFT -> { if (!r.live) Player.seek(-10) else overlay = true; true }
+                // Live: upp/ner byter kanal direkt (som en vanlig TV), vänster öppnar kanallistan man kom ifrån.
+                AKeyEvent.KEYCODE_DPAD_UP -> { if (r.live) zap(-1) else overlay = true; true }
+                AKeyEvent.KEYCODE_DPAD_DOWN -> { if (r.live) zap(1) else overlay = true; true }
+                AKeyEvent.KEYCODE_DPAD_LEFT -> { if (!r.live) Player.seek(-10) else { overlay = true; panel = Panel.Guide }; true }
                 AKeyEvent.KEYCODE_DPAD_RIGHT -> { if (!r.live) Player.seek(10) else overlay = true; true }
                 else -> false
             }
@@ -338,12 +340,12 @@ private fun SubsPanel(fr: FocusRequester, close: () -> Unit) {
 /** Mini-guiden: kanallistan ovanpå bilden. OK byter kanal. */
 @Composable
 private fun GuidePanel(cur: Channel?, fr: FocusRequester) {
-    val list = remember(LiveUi.cat) { Library.channelsIn(LiveUi.cat).ifEmpty { Library.channelsIn("all") } }
+    val list = remember(cur?.key) { se.aiptv.tv.player.Zap.listFor(cur) }
     val idx = list.indexOfFirst { it.key == cur?.key }.coerceAtLeast(0)
     val st = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, idx - 3))
     Column {
-        Text("Kanaler", style = MaterialTheme.typography.headlineMedium)
-        Text("OK byter · håll in OK för källa", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        Text(se.aiptv.tv.player.Zap.title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("OK byter · håll in OK för källa · Bakåt stänger", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         LazyColumn(state = st, contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(list, key = { it.key }) { ch ->
                 ChannelRow(ch, onFocus = {}, compact = true, focusRequester = if (ch.key == cur?.key) fr else null)
