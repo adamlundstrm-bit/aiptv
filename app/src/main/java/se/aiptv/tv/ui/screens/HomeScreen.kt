@@ -94,6 +94,12 @@ fun HomeScreen() {
     val newVodList = remember(vod, Store.viewer.id) { Library.preferredVod(30) }
     val newSeriesList = remember(series, Store.viewer.id) { Library.preferredSeries(30) }
     val uhdList = remember(vod, Store.viewer.id) { vod?.uhd?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
+    val imdbReady = Imdb.ready
+    val imdbTop = remember(Discover.top, imdbReady) {
+        Discover.top.mapNotNull { it.imdbId?.let { id -> Imdb.rating(id) }?.let { r -> it to r } }
+            .filter { (_, r) -> r.second >= MIN_VOTES }
+            .sortedByDescending { (_, r) -> r.first }
+    }
     val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { playFr.requestFocus() } catch (_: Exception) {} }
     LaunchedEffect(vod, series) { if (Discover.rows.isEmpty() && (vod != null || series != null)) Discover.load() }
@@ -210,12 +216,6 @@ fun HomeScreen() {
 
         // IMDb topplista genom tiderna – bara filmer du har. Endast titlar med minst 50 000 IMDb-röster
         // tas med, så att filmer med ett fåtal omdömen aldrig hamnar här. Saknas IMDb-betyget visas inte titeln.
-        val imdbReady = Imdb.ready
-        val imdbTop = remember(Discover.top, imdbReady) {
-            Discover.top.mapNotNull { it.imdbId?.let { id -> Imdb.rating(id) }?.let { r -> it to r } }
-                .filter { (_, r) -> r.second >= MIN_VOTES }
-                .sortedByDescending { (_, r) -> r.first }
-        }
         if (imdbTop.size >= 3) item {
             Row(Modifier.padding(start = 48.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("IMDb", Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFF5C518)).padding(horizontal = 7.dp, vertical = 2.dp),
