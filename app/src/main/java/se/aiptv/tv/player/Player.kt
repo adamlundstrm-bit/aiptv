@@ -54,8 +54,13 @@ class Track(val id: Int, val name: String, val info: String)
 
 /** VLC-spelaren. En instans för hela appen. */
 object Player {
-    private lateinit var vlc: LibVLC
-    lateinit var mp: MediaPlayer; private set
+    // VLC-motorn är tung att starta (laddar stora inbyggda bibliotek). Den startas därför i bakgrunden
+    // efter att appen visats, och skapas direkt bara om man hinner trycka på Spela innan dess.
+    private lateinit var appCtx: Context
+    @Volatile private var _vlc: LibVLC? = null
+    private var _mp: MediaPlayer? = null
+    private val vlc: LibVLC get() = _vlc ?: createVlc()
+    val mp: MediaPlayer get() = _mp ?: createMp()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var watchdog: Job? = null
     private val subJobs = mutableListOf<Job>()
@@ -103,10 +108,20 @@ object Player {
     private var cdJob: Job? = null
 
     fun init(ctx: Context) {
-        if (::vlc.isInitialized) return
-        vlc = LibVLC(ctx.applicationContext, arrayListOf("--http-reconnect", "--avcodec-threads=0"))
-        mp = MediaPlayer(vlc)
-        mp.setEventListener { e ->
+        appCtx = ctx.applicationContext
+        Thread({
+            try { createVlc() } catch (e: Throwable) { Log.e(e); return@Thread }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { try { createMp() } catch (e: Throwable) { Log.e(e) } }
+        }, "vlc-init").start()
+    }
+
+    @Synchronized private fun createVlc(): LibVLC =
+        _vlc ?: LibVLC(appCtx, arrayListOf("--http-reconnect", "--avcodec-threads=0")).also { _vlc = it }
+
+    @Synchronized private fun createMp(): MediaPlayer {
+        _mp?.let { return it }
+        val p = MediaPlayer(vlc)
+        p.setEventListener { e ->
             when (e.type) {
                 MediaPlayer.Event.Playing -> onPlaying()
                 MediaPlayer.Event.Paused -> { paused = true; saveProgress(true) }
@@ -118,6 +133,8 @@ object Player {
                 MediaPlayer.Event.LengthChanged -> lengthMs = e.lengthChanged
             }
         }
+        _mp = p
+        return p
     }
 
     fun attach(layout: VLCVideoLayout) {
@@ -125,7 +142,7 @@ object Player {
     }
 
     fun detach() {
-        try { mp.detachViews() } catch (e: Exception) { Log.e(e) }
+        try { _mp?.detachViews() } catch (e: Exception) { Log.e(e) }
     }
 
     // ---------- Uppspelning ----------
@@ -179,7 +196,7 @@ object Player {
         watchdog?.cancel()
         subJobs.forEach { it.cancel() }; subJobs.clear()
         req = null
-        try { mp.stop() } catch (e: Exception) { Log.e(e) }
+        try { _mp?.stop() } catch (e: Exception) { Log.e(e) }
         setMsg(Msg.None, "")
     }
 

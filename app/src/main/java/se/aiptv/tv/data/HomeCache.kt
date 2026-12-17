@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +21,8 @@ object HomeCache {
     var newVod by mutableStateOf<List<Vod>>(emptyList()); private set
     var newSeries by mutableStateOf<List<Series>>(emptyList()); private set
     var uhd by mutableStateOf<List<Vod>>(emptyList()); private set
+    /** Toppkortets första bild just nu (sätts av Hem), sparas så att den kan förberedas vid nästa start. */
+    @Volatile var heroHint: String? = null
 
     private fun file(a: Account) = File(Net.cacheDir, "home_${a.id}_${Store.viewer.id}.json")
 
@@ -34,10 +38,27 @@ object HomeCache {
     private fun dj(d: DiscoverItem) = JSONObject().put("id", d.tmdbId).put("ti", d.title).put("y", d.year).put("o", d.overview).put("b", d.backdrop ?: "")
         .put("p", d.poster ?: "").put("pop", d.popularity).put("v", d.vod?.id ?: 0).put("s", d.series?.id ?: 0).put("pv", d.provider.name).put("im", d.imdbId ?: "")
 
-    /** Läser bilden (snabbt, liten fil) – körs innan biblioteket läses in. */
-    suspend fun load() = withContext(Dispatchers.IO) {
-        val a = Store.account ?: return@withContext
-        val f = file(a); if (!f.exists()) return@withContext
+    /** Klar = ögonblicksbilden är inläst (eller finns inte). Innan dess visar Hem bara bakgrunden, ingen "Laddar"-text. */
+    var done by mutableStateOf(false); private set
+    private val lock = kotlinx.coroutines.sync.Mutex()
+    private var loadedFrom: String? = null
+
+    /** Startas redan när appen skapas, parallellt med att fönstret ritas upp. */
+    fun preload() {
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { load() }
+    }
+
+    /** Läser bilden (snabbt, liten fil) – körs innan biblioteket läses in. Läses bara en gång per konto och tittare. */
+    suspend fun load() = lock.withLock { withContext(Dispatchers.IO) {
+        try { loadNow() } finally { done = true }
+    } }
+
+    private fun loadNow() {
+        val a = Store.account ?: return
+        val f = file(a)
+        if (loadedFrom == f.path) return
+        loadedFrom = f.path
+        if (!f.exists()) return
         try {
             val j = JSONObject(f.readText())
             val vods = j.optJSONArray("vods")?.let { arr -> List(arr.length()) { vo(arr.getJSONObject(it)) } } ?: emptyList()
@@ -58,7 +79,22 @@ object HomeCache {
             }?.filter { it.second.isNotEmpty() } ?: emptyList()
             Discover.restore(rows, items(j.optJSONArray("trending")), items(j.optJSONArray("top")))
             vod = vl; series = sl
+            warmImages(j)
         } catch (e: Exception) { Log.e(e) }
+    }
+
+    /**
+     * Avkodar toppkortets bild och de första affischerna i förväg (från TV:ns bildcache), så att de syns
+     * direkt när Hem ritas i stället för att tona in en och en.
+     */
+    private fun warmImages(j: JSONObject) {
+        val ctx = Net.appContext ?: return
+        val urls = ArrayList<String>()
+        j.optString("hero").ifBlank { null }?.let { urls += it }
+        newVod.take(8).mapNotNullTo(urls) { it.logo?.let { u -> se.aiptv.tv.ui.components.posterUrl(u) } }
+        newSeries.take(8).mapNotNullTo(urls) { it.cover?.let { u -> se.aiptv.tv.ui.components.posterUrl(u) } }
+        val loader = coil.Coil.imageLoader(ctx)
+        urls.forEach { u -> loader.enqueue(coil.request.ImageRequest.Builder(ctx).data(u).build()) }
     }
 
     /** Sparar vad Hem visar just nu (anropas när biblioteket och topplistorna är klara). */
@@ -78,6 +114,7 @@ object HomeCache {
                 .put("newVod", JSONArray(nv.map { it.id })).put("newSeries", JSONArray(ns.map { it.id })).put("uhd", JSONArray(uh.map { it.id }))
                 .put("rows", JSONArray(Discover.rows.map { (p, l) -> JSONObject().put("pv", p.name).put("items", JSONArray(l.map { dj(it) })) }))
                 .put("trending", JSONArray(Discover.trending.map { dj(it) })).put("top", JSONArray(Discover.top.map { dj(it) }))
+                .put("hero", heroHint ?: "")
             withContext(Dispatchers.IO) { val f = file(a); val tmp = File(f.path + ".tmp"); tmp.writeText(j.toString()); f.delete(); tmp.renameTo(f) }
         } catch (e: Exception) { Log.e(e) }
     }

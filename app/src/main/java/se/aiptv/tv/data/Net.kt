@@ -20,6 +20,7 @@ const val USER_AGENT = "VLC/3.0.21 LibVLC/3.0.21"
 
 object Net {
     lateinit var cacheDir: File; private set
+    var appContext: Context? = null; private set
 
     val client: OkHttpClient by lazy {
         // Många IPTV-servrar har självsignerade certifikat – vi litar på dem precis som VLC gör.
@@ -58,6 +59,7 @@ object Net {
     }
 
     fun init(ctx: Context) {
+        appContext = ctx.applicationContext
         cacheDir = File(ctx.filesDir, "cache").apply { mkdirs() }
     }
 
