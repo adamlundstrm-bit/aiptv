@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -133,8 +134,7 @@ private fun TeamSection(f: Follow, spoiler: Boolean) {
     val table by produceState<Res<List<StandingRow>>>(Res.Loading, f.id) {
         value = try { Res.Ok(Sports.standings(f.leagueId, f.season)) } catch (e: Exception) { Res.Err(e.message ?: "Fel") }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    TwoColumns(left = {
             Text("Matcher", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             when (val fx = fixtures) {
                 Res.Loading -> Text("Hämtar matcher…", color = C.Muted, fontSize = 13.sp)
@@ -155,8 +155,7 @@ private fun TeamSection(f: Follow, spoiler: Boolean) {
                     }
                 }
             }
-        }
-        Column(Modifier.weight(1f)) {
+        }, right = {
             Text(f.leagueName.ifBlank { "Tabell" }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
             when {
@@ -167,7 +166,21 @@ private fun TeamSection(f: Follow, spoiler: Boolean) {
                     is Res.Ok -> StandingsTable(t.v, f.teamId)
                 }
             }
-        }
+    })
+}
+
+/**
+ * Två spalter bredvid varandra på TV. På mobilen (stående) kommer de efter varandra neråt,
+ * så att t.ex. nästa match och tabellen får hela bredden.
+ */
+@Composable
+private fun TwoColumns(left: @Composable ColumnScope.() -> Unit, right: @Composable ColumnScope.() -> Unit) {
+    if (Ui.phone) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = left)
+        Column(Modifier.fillMaxWidth(), content = right)
+    } else Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(8.dp), content = left)
+        Column(Modifier.weight(1f), content = right)
     }
 }
 
@@ -264,8 +277,7 @@ private fun F1Section(f: Follow, spoiler: Boolean) {
     val drivers by produceState<Res<List<DriverRow>>>(Res.Loading, f.id, spoiler) {
         value = if (spoiler) Res.Ok(emptyList()) else try { Res.Ok(Sports.f1Drivers()) } catch (e: Exception) { Res.Err(e.message ?: "Fel") }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    TwoColumns(left = {
             when (val c = cal) {
                 Res.Loading -> Text("Hämtar kalendern…", color = C.Muted, fontSize = 13.sp)
                 is Res.Err -> Text(c.msg, color = C.Bad, fontSize = 13.sp)
@@ -289,8 +301,7 @@ private fun F1Section(f: Follow, spoiler: Boolean) {
                     BroadcastList(Sports.broadcastsFor(f.id).filter { it.end > now }.take(6), "Inga F1-sändningar hittade ännu.")
                 }
             }
-        }
-        Column(Modifier.weight(1f)) {
+        }, right = {
             Text("Förarställning", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
             if (spoiler) Text("Dold i spoilerfritt läge.", color = C.Faint, fontSize = 13.sp)
@@ -306,8 +317,7 @@ private fun F1Section(f: Follow, spoiler: Boolean) {
                     }
                 }
             }
-        }
-    }
+    })
 }
 
 
