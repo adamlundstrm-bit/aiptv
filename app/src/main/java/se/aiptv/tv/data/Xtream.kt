@@ -120,7 +120,7 @@ object Xtream {
     }
 
     /** Läser en lista med objekt fält för fält – utan att hela filen hamnar i minnet som JSON. */
-    private fun <T> readList(file: File, map: (Map<String, String>, List<String>) -> T?): List<T> {
+    internal fun <T> readList(file: File, map: (Map<String, String>, List<String>) -> T?): List<T> {
         val out = ArrayList<T>()
         JsonReader(file.bufferedReader(Charsets.UTF_8)).use { r ->
             r.isLenient = true
@@ -162,40 +162,50 @@ object Xtream {
 
     suspend fun categories(a: Account, type: String, force: Boolean, stale: Boolean = false): List<Category> = withContext(Dispatchers.IO) {
         val f = Net.cached("${a.id}_${type}_cats", api(a, catAction(type)), MAX_AGE, force, stale)
-        readList(f) { m, _ -> m["category_id"]?.let { Category(it, m["category_name"] ?: "?") } }.distinctBy { it.id }
+        parseCategories(f)
     }
+
+    internal fun parseCategories(f: File): List<Category> =
+        readList(f) { m, _ -> m["category_id"]?.let { Category(it, m["category_name"] ?: "?") } }.distinctBy { it.id }
 
     suspend fun live(a: Account, force: Boolean, stale: Boolean = false): List<LiveStream> = withContext(Dispatchers.IO) {
         val f = Net.cached("${a.id}_live_items", api(a, "get_live_streams"), MAX_AGE, force, stale)
         Snap.read(f) { i -> LiveStream(i.readInt(), i.readUTF(), i.str(), i.list(), i.readInt(), i.str(), i.readBoolean(), i.readInt()) }?.let { return@withContext it }
-        readList(f) { m, ids ->
-            val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
-            LiveStream(id, m["name"] ?: "", m["stream_icon"], cats(m, ids), m["num"]?.toIntOrNull() ?: 0,
-                m["epg_channel_id"], m["tv_archive"] == "1", m["tv_archive_duration"]?.toIntOrNull() ?: 0)
-        }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeInt(x.num); o.str(x.epgId); o.writeBoolean(x.archive); o.writeInt(x.archiveDays) } }
+        parseLive(f).also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeInt(x.num); o.str(x.epgId); o.writeBoolean(x.archive); o.writeInt(x.archiveDays) } }
     }
 
     suspend fun vod(a: Account, force: Boolean, stale: Boolean = false): List<Vod> = withContext(Dispatchers.IO) {
         val f = Net.cached("${a.id}_vod_items", api(a, "get_vod_streams"), MAX_AGE, force, stale)
         Snap.read(f) { i -> Vod(i.readInt(), i.readUTF(), i.str(), i.list(), i.readLong(), i.readFloat(), i.readUTF(), i.readUTF(), i.str()) }?.let { return@withContext it }
-        readList(f) { m, ids ->
-            val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
-            val name = m["name"] ?: m["title"] ?: ""
-            Vod(id, name, m["stream_icon"], cats(m, ids), m["added"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
-                m["container_extension"]?.ifBlank { null } ?: "mp4", year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
-        }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeLong(x.added); o.writeFloat(x.rating); o.writeUTF(x.ext); o.writeUTF(x.year); o.str(x.tmdb) } }
+        parseVod(f).also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeLong(x.added); o.writeFloat(x.rating); o.writeUTF(x.ext); o.writeUTF(x.year); o.str(x.tmdb) } }
     }
 
     suspend fun series(a: Account, force: Boolean, stale: Boolean = false): List<Series> = withContext(Dispatchers.IO) {
         val f = Net.cached("${a.id}_series_items", api(a, "get_series"), MAX_AGE, force, stale)
         Snap.read(f) { i -> Series(i.readInt(), i.readUTF(), i.str(), i.list(), i.readLong(), i.readFloat(), i.readUTF(), i.str()) }?.let { return@withContext it }
-        readList(f) { m, ids ->
-            val id = m["series_id"]?.toIntOrNull() ?: return@readList null
-            val name = m["name"] ?: ""
-            Series(id, name, m["cover"], cats(m, ids), m["last_modified"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
-                year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
-        }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.cover); o.list(x.cats); o.writeLong(x.added); o.writeFloat(x.rating); o.writeUTF(x.year); o.str(x.tmdb) } }
+        parseSeries(f).also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.cover); o.list(x.cats); o.writeLong(x.added); o.writeFloat(x.rating); o.writeUTF(x.year); o.str(x.tmdb) } }
     }
+
+    // Själva tolkningen av listorna, separat så att den kan testas utan server.
+    internal fun parseLive(f: File): List<LiveStream> = readList(f) { m, ids ->
+        val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
+        LiveStream(id, m["name"] ?: "", m["stream_icon"], cats(m, ids), m["num"]?.toIntOrNull() ?: 0,
+            m["epg_channel_id"], m["tv_archive"] == "1", m["tv_archive_duration"]?.toIntOrNull() ?: 0)
+    }.distinctBy { it.id }
+
+    internal fun parseVod(f: File): List<Vod> = readList(f) { m, ids ->
+        val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
+        val name = m["name"] ?: m["title"] ?: ""
+        Vod(id, name, m["stream_icon"], cats(m, ids), m["added"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
+            m["container_extension"]?.ifBlank { null } ?: "mp4", year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
+    }.distinctBy { it.id }
+
+    internal fun parseSeries(f: File): List<Series> = readList(f) { m, ids ->
+        val id = m["series_id"]?.toIntOrNull() ?: return@readList null
+        val name = m["name"] ?: ""
+        Series(id, name, m["cover"], cats(m, ids), m["last_modified"]?.toLongOrNull() ?: 0, m["rating"]?.toFloatOrNull() ?: 0f,
+            year(m, name), (m["tmdb"] ?: m["tmdb_id"])?.takeIf { it.isNotBlank() && it != "0" })
+    }.distinctBy { it.id }
 
     private fun b64(s: String?): String {
         if (s.isNullOrEmpty()) return ""

@@ -61,6 +61,10 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        // Robolectric ger testerna riktiga Android-klasser (JsonReader, org.json) utan TV eller emulator.
+        unitTests.isIncludeAndroidResources = true
+    }
     packaging {
         jniLibs { useLegacyPackaging = true }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -88,4 +92,8 @@ dependencies {
     implementation("androidx.tvprovider:tvprovider:1.0.0")
     // VLC-motorn: spelar allt, inkl. text-TV- och DVB-undertexter.
     implementation("org.videolan.android:libvlc-all:3.6.0")
+
+    // Enhetstester (körs av GitHub innan en ny version publiceras).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
