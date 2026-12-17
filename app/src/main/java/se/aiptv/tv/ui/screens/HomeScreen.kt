@@ -1,5 +1,8 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.TopBarDown
+import androidx.compose.runtime.DisposableEffect
+import se.aiptv.tv.data.DiscoverItem
 import androidx.compose.ui.text.font.FontWeight
 import se.aiptv.tv.ui.components.Focusable
 import se.aiptv.tv.ui.components.Tag
@@ -87,12 +90,12 @@ fun HomeScreen() {
 
     // Toppkortet: roterar mellan det du håller på med och det som är populärt på streamingtjänsterna.
     val heroes = remember(vod, series, Discover.rows, d.resume.size, Store.viewer.id) { buildHeroes(vod, d) }
-    val topRated = remember(vod, Store.viewer.id) { vod?.topRated?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
     val newVodList = remember(vod, Store.viewer.id) { Library.preferredVod(30) }
     val newSeriesList = remember(series, Store.viewer.id) { Library.preferredSeries(30) }
     val uhdList = remember(vod, Store.viewer.id) { vod?.uhd?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
     val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { playFr.requestFocus() } catch (_: Exception) {} }
+    LaunchedEffect(vod, series) { if (Discover.rows.isEmpty() && (vod != null || series != null)) Discover.load() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
         item { HeroCarousel(heroes, playFr) }
@@ -204,11 +207,21 @@ fun HomeScreen() {
             Spacer(Modifier.height(18.dp))
         }
 
-        if (topRated.isNotEmpty()) item {
-            RowTitle("Högst betyg")
+        // IMDb topplista genom tiderna – bara filmer du har, sorterade på IMDb-betyg (minst 25 000 röster).
+        val imdbTop = Discover.top.map { it to Imdb.rating(it.imdbId) }
+            .sortedWith(compareByDescending<Pair<DiscoverItem, Pair<Float, Int>?>> { (_, r) -> if (r != null && r.second >= 25_000) r.first else 0f })
+        if (imdbTop.size >= 3) item {
+            Row(Modifier.padding(start = 48.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("IMDb", Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFF5C518)).padding(horizontal = 7.dp, vertical = 2.dp),
+                    color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                Text("  Topplistan genom tiderna", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
+            }
             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                items(topRated, key = { it.id }) { v ->
-                    PosterCard(v.name, v.logo, { Nav.push(Route.MovieDetail(v)) }, subtitle = "★ " + String.format("%.1f", v.rating).replace('.', ','))
+                items(imdbTop.withIndex().toList(), key = { "t" + it.value.first.tmdbId }) { (i, p) ->
+                    val (x, r) = p
+                    PosterCard(x.title, x.poster ?: x.vod?.logo, { x.vod?.let { v -> Nav.push(Route.MovieDetail(v)) } },
+                        subtitle = listOfNotNull(x.year.ifBlank { null }, r?.let { "IMDb " + String.format("%.1f", it.first).replace('.', ',') }).joinToString(" · "),
+                        badge = "${i + 1}", badgeColor = Color(0xFFF5C518))
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -302,6 +315,8 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester) {
             (meta?.overview?.ifBlank { null } ?: h.overview.ifBlank { null })?.let {
                 Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
+            // "Ner" från menyraden går till toppkortets knapp (bara när knappen finns på skärmen).
+            DisposableEffect(playFr) { TopBarDown.target = playFr; onDispose { if (TopBarDown.target === playFr) TopBarDown.target = null } }
             Row(Modifier.onFocusChanged { paused = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val v = h.vod
                 if (v != null) {
