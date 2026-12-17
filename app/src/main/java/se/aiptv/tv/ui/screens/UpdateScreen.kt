@@ -55,11 +55,11 @@ fun UpdateScreen() {
     // Sätt igång direkt när en ny version hittats.
     LaunchedEffect(st) {
         when (st) {
-            is UpdState.Found -> Updater.run(ctx, st.u)
+            is UpdState.Found -> Updater.start(ctx, st.u)
             is UpdState.NeedPermission -> {
                 // Vänta tills tillståndet är givet, kör sedan vidare automatiskt.
                 while (!ctx.packageManager.canRequestPackageInstalls()) delay(1000)
-                Updater.run(ctx, st.u)
+                Updater.start(ctx, st.u)
             }
             is UpdState.Installing -> {
                 // Om systemet frågar och man backar ur rutan: erbjud att försöka igen efter en stund.

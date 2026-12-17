@@ -51,6 +51,15 @@ object Updater {
     val enabled get() = BuildConfig.UPDATE_URL.isNotBlank()
     var state by androidx.compose.runtime.mutableStateOf<UpdState>(UpdState.Idle)
     private var skippedCode = 0
+    // Egen scope: nedladdningen får inte avbrytas när skärmen ritas om.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: kotlinx.coroutines.Job? = null
+
+    fun start(ctx: Context, u: UpdateInfo) {
+        if (job?.isActive == true) return
+        val app = ctx.applicationContext
+        job = scope.launch { run(app, u) }
+    }
 
     /** Kollar om det finns en nyare version. Sätter [state] till Found om den finns. */
     suspend fun check(manual: Boolean = false): UpdateInfo? {
@@ -70,7 +79,7 @@ object Updater {
     /** Hoppa över (bara möjligt efter ett fel, så att appen aldrig låses om GitHub inte svarar). */
     fun skip() { (state as? UpdState.Failed)?.let { skippedCode = it.u.versionCode }; state = UpdState.Idle }
 
-    suspend fun run(ctx: Context, u: UpdateInfo) {
+    private suspend fun run(ctx: Context, u: UpdateInfo) {
         if (!ctx.packageManager.canRequestPackageInstalls()) { state = UpdState.NeedPermission(u); return }
         try {
             val f = File(ctx.cacheDir, "updates/aiptv.apk")
@@ -78,6 +87,7 @@ object Updater {
             download(u.apk, f) { pct -> state = UpdState.Downloading(u, pct) }
             state = UpdState.Installing(u)
             withContext(Dispatchers.IO) { installSession(ctx, f) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) { Log.e(e); state = UpdState.Failed(u, "Nedladdningen misslyckades: ${e.message}") }
     }
 
