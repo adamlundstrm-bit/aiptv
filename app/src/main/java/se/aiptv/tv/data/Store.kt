@@ -71,6 +71,7 @@ data class Settings(
     var maxQ: Int = 0,                     // 0 = ingen gräns, 3 = FHD, 2 = HD
     var catOrder: String = "SE,SCA,NORDIC,NO,DK,FI,EN,UK,US",
     var spoilerFree: Boolean = false,
+    var liveSweOnly: Boolean = true,       // Live-TV: visa bara svenska kategorier (sök letar alltid i allt)
     var tmdbKey: String = "",
     var sportsKey: String = "",
     val hiddenCats: MutableSet<String> = mutableSetOf(),

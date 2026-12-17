@@ -408,6 +408,9 @@ fun SettingsScreen() {
         }
         item {
             Group("Kanaler och kategorier") {
+                Choice("Kategorier i Live-TV (sök letar alltid i alla)", listOf("on" to "Bara Sverige", "off" to "Alla länder"), if (s.liveSweOnly) "on" else "off") { v ->
+                    Store.edit { settings.liveSweOnly = v == "on" }; LiveUi.cat = "all"
+                }
                 Choice("Dubbletter av samma kanal", listOf("on" to "Slå ihop och välj bästa kvalitet", "off" to "Visa alla separat"), if (s.mergeDupes) "on" else "off") { v ->
                     Store.edit { settings.mergeDupes = v == "on" }; scope.launch { Library.reloadLive() }
                 }

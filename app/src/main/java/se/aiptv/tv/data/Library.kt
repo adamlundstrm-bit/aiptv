@@ -112,6 +112,14 @@ object Library {
 
     fun visibleCats(cats: List<Category>) = cats.filter { !catHidden(it) }
 
+    /** Live-kategorier som visas i listan: bara svenska om det läget är på (och leverantören har några svenska). */
+    fun liveCats(): List<Category> {
+        val l = live ?: return emptyList()
+        val all = visibleCats(l.cats)
+        if (!Store.settings.liveSweOnly) return all
+        return all.filter { it.swedish }.ifEmpty { all }
+    }
+
     private fun allowed(itemCats: List<String>, cats: List<Category>): Boolean {
         if (!Store.viewer.kids && Store.settings.hiddenCats.isEmpty()) return true
         val hidden = cats.filter { catHidden(it) }.map { it.id }.toSet()
@@ -121,7 +129,10 @@ object Library {
     fun channelsIn(catId: String?): List<Channel> {
         val l = live ?: return emptyList()
         val list = when (catId) {
-            null, "all" -> l.channels
+            null, "all" -> if (Store.settings.liveSweOnly) {
+                val swe = liveCats().map { it.id }.toSet()
+                l.channels.filter { ch -> ch.cats.any { it in swe } }.ifEmpty { l.channels }
+            } else l.channels
             "fav" -> l.channels.filter { it.key in Store.d.favLive }
             "hist" -> Store.d.hist.filter { it.type == "live" }.mapNotNull { l.byKey[it.id] }
             else -> l.channels.filter { catId in it.cats }

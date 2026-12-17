@@ -14,7 +14,22 @@ import java.util.TimeZone
 
 class Category(val id: String, val name: String) {
     var count = 0
-    val prefix: String = Dedupe.PREFIX.find(Dedupe.normSup(name))?.groupValues?.get(1)?.uppercase() ?: ""
+    val prefix: String = Category.alias(CAT_PREFIX.find(Dedupe.normSup(name))?.groupValues?.get(1)?.uppercase() ?: "")
+        .let { p -> if (p.isEmpty() && SWE.containsMatchIn(name)) "SE" else p }
+    /** Svensk kategori: "SE | …", "SWEDEN …", "Sverige", "Svenska kanaler" osv. */
+    val swedish: Boolean = prefix == "SE" || SWE.containsMatchIn(name)
+
+    companion object {
+        private val CAT_PREFIX = Regex("^\\s*[\\[|(]?\\s*([A-Za-zÅÄÖåäö]{2,12})\\s*[\\]|):\\-]+\\s*")
+        private val SWE = Regex("\\b(sweden|sverige|svensk\\w*|swedish)\\b|^\\s*[\\[(|]?\\s*(se|swe)\\b", RegexOption.IGNORE_CASE)
+        fun alias(p: String) = when (p) {
+            "SWEDEN", "SVERIGE", "SWE", "SV", "SWEDISH", "SVENSK", "SVENSKA" -> "SE"
+            "SCANDINAVIA", "SKANDINAVIEN", "NORDEN" -> "SCA"
+            "NORWAY", "NORGE" -> "NO"; "DENMARK", "DANMARK" -> "DK"; "FINLAND", "SUOMI" -> "FI"
+            "ENGLAND", "GB", "BRITAIN" -> "UK"; "USA" -> "US"; "ENGLISH" -> "EN"
+            else -> p
+        }
+    }
 }
 
 class LiveStream(

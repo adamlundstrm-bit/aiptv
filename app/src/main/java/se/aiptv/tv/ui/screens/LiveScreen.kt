@@ -64,7 +64,7 @@ object LiveUi { var cat by mutableStateOf("all") }
 fun LiveScreen() {
     @Suppress("UNUSED_VARIABLE") val rev = Store.rev
     val lib = Library.live ?: run { Placeholder(Library.error ?: "Laddar kanaler…", Modifier.padding(top = 140.dp)); return }
-    val cats = remember(lib, Store.rev) { Library.visibleCats(lib.cats) }
+    val cats = remember(lib, Store.rev) { Library.liveCats() }
     val channels = remember(lib, LiveUi.cat, Store.rev) { Library.channelsIn(LiveUi.cat) }
     var focused by remember { mutableStateOf<Channel?>(null) }
 
@@ -72,10 +72,15 @@ fun LiveScreen() {
         // Kategorier (SE och SCA först)
         Column(Modifier.width(210.dp).fillMaxHeight()) {
             Text("Kategorier", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
-            Text("Sorterade: " + Store.settings.catOrder.split(',').take(3).joinToString(" → ") + " …", fontSize = 11.sp, color = C.Faint, modifier = Modifier.padding(bottom = 8.dp))
-            val special = listOf("fav" to "★ Favoriter", "hist" to "Senast sedda", "all" to "Alla kanaler")
+            Text(if (Store.settings.liveSweOnly) "Visar svenska kategorier" else "Visar alla länder", fontSize = 11.sp, color = C.Faint, modifier = Modifier.padding(bottom = 8.dp))
+            val special = listOf("fav" to "★ Favoriter", "hist" to "Senast sedda", "all" to "Alla kanaler", "swe" to if (Store.settings.liveSweOnly) "🌍 Visa alla länder" else "🇸🇪 Bara Sverige")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                items(special) { (id, name) -> CatRow(name, null, LiveUi.cat == id) { LiveUi.cat = id } }
+                items(special) { (id, name) ->
+                    if (id == "swe") CatRow(name, null, false) {
+                        Store.edit { settings.liveSweOnly = !settings.liveSweOnly }
+                        if (LiveUi.cat !in listOf("fav", "hist", "all")) LiveUi.cat = "all"
+                    } else CatRow(name, null, LiveUi.cat == id) { LiveUi.cat = id }
+                }
                 items(cats, key = { it.id }) { c -> CatRow(c.name, c.count, LiveUi.cat == c.id) { LiveUi.cat = c.id } }
             }
         }
