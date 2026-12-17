@@ -260,12 +260,24 @@ object Sports {
                 }
                 file
             }
-            val (b, sg) = withContext(Dispatchers.Default) { parseXmltv(f, matchers) }
-            broadcasts = b; sportGuide = sg
+            val (b, sg, dg) = withContext(Dispatchers.Default) { parseXmltv(f, matchers) }
+            broadcasts = b; sportGuide = sg; dartsGuide = dg
             epgStatus = ""
         } catch (e: Exception) {
             Log.e(e); epgStatus = "Programguiden kunde inte hämtas: ${e.message}"
         }
+    }
+
+    /** Alla dartsändningar i programguiden de närmaste 8 dagarna (för Dart-fliken), oavsett kanal. */
+    var dartsGuide by mutableStateOf<List<Broadcast>>(emptyList()); private set
+
+    /** Dart i programtiteln: "Dart", "Darts", "Dart-VM", "PDC", "Premier League Darts" … men inte "Dartmouth". */
+    val DARTS = Regex("(?<![\\p{L}])(darts?|dart-vm|pdc)(?![\\p{L}])|world matchplay|grand slam of darts|alexandra palace", RegexOption.IGNORE_CASE)
+
+    /** Dartsändningarna som visas: bara svenska kanaler om "Kanaler: Sverige" gäller och leverantören har sådana. */
+    fun dartsVisible(): List<Broadcast> {
+        if (!Store.settings.sportSweOnly || !Library.hasSwedish()) return dartsGuide
+        return dartsGuide.filter { b -> b.channel != null && Library.isSwedish(b.channel) }
     }
 
     /** Allt som sänds på svenska sportkanaler det närmaste dygnet (för "Sport just nu" på startsidan). */
@@ -288,13 +300,14 @@ object Sports {
         return out
     }
 
-    private fun parseXmltv(file: File, matchers: List<Pair<Follow, List<Regex>>>): Pair<List<Broadcast>, List<Broadcast>> {
+    private fun parseXmltv(file: File, matchers: List<Pair<Follow, List<Regex>>>): Triple<List<Broadcast>, List<Broadcast>, List<Broadcast>> {
         val now = System.currentTimeMillis()
         val sportCh = sportChannels()
         val guide = ArrayList<Broadcast>()
         val fmt = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
         val names = HashMap<String, String>()
         val found = ArrayList<Broadcast>()
+        val darts = ArrayList<Broadcast>()
         val live = Library.live
         file.inputStream().buffered(1 shl 16).use { input ->
             val p = Xml.newPullParser()
@@ -331,6 +344,12 @@ object Sports {
                                 if (title.length > 2 && stop > now && start < now + 86_400_000L) sportCh[progChan.lowercase()]?.let { ch ->
                                     guide += Broadcast(title, start, stop, ch, ch.name, "")
                                 }
+                                if (stop > now && start < now + 8 * 86_400_000L && title.isNotEmpty() && DARTS.containsMatchIn(title)) {
+                                    // Samma programguide-id kan finnas på flera länders kanaler – välj den svenska om den finns.
+                                    val cands = live?.byEpgId?.get(progChan.lowercase())
+                                    val ch = cands?.firstOrNull { Library.isSwedish(it) } ?: cands?.firstOrNull()
+                                    if (ch != null) darts += Broadcast(title, start, stop, ch, ch.name, "darts")
+                                }
                                 if (stop > now - 3_600_000L && start < now + 8 * 86_400_000L && title.isNotEmpty()) {
                                     for ((f, regs) in matchers) {
                                         if (regs.none { it.containsMatchIn(title) }) continue
@@ -351,8 +370,9 @@ object Sports {
             }
         }
         // Samma sändning på flera kanaler: behåll kanaler som finns i listan först.
-        return found.sortedWith(compareBy<Broadcast> { it.start }.thenBy { if (it.channel != null) 0 else 1 })
-            .distinctBy { it.followId + it.title + it.start + (it.channel?.key ?: it.channelName) } to guide.sortedBy { it.start }
+        val sorted = found.sortedWith(compareBy<Broadcast> { it.start }.thenBy { if (it.channel != null) 0 else 1 })
+            .distinctBy { it.followId + it.title + it.start + (it.channel?.key ?: it.channelName) }
+        return Triple(sorted, guide.sortedBy { it.start }, darts.sortedBy { it.start }.distinctBy { it.title + it.start + it.channel?.key })
     }
 
     private fun parseTime(fmt: SimpleDateFormat, s: String?): Long {

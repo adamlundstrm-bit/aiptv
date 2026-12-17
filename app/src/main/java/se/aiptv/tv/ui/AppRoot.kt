@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -183,6 +184,7 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
                         Tab.Movies -> GridScreen(kind = "vod")
                         Tab.Series -> GridScreen(kind = "series")
                         Tab.Sport -> SportScreen()
+                        Tab.Darts -> se.aiptv.tv.ui.screens.DartScreen()
                         Tab.Search -> SearchScreen()
                         Tab.Settings -> SettingsScreen()
                     }
@@ -223,7 +225,7 @@ fun TopBar(@Suppress("UNUSED_PARAMETER") rev: Int) {
             Text("AIP TV", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
         }
         Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(30.dp)).background(Color(0x14FFFFFF)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf(Tab.Home, Tab.Live, Tab.Movies, Tab.Series, Tab.Sport).forEach { t -> TabItem(t.title, Nav.tab == t) { Nav.tab = t; FocusMemory.tabLast = null } }
+            listOf(Tab.Home, Tab.Live, Tab.Movies, Tab.Series, Tab.Sport, Tab.Darts).forEach { t -> TabItem(t.title, Nav.tab == t) { Nav.tab = t; FocusMemory.tabLast = null } }
             TabIcon(Nav.tab == Tab.Search, { Nav.tab = Tab.Search }) { c -> Icon(Icons.Filled.Search, "Sök", tint = c, modifier = Modifier.size(18.dp)) }
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -262,7 +264,7 @@ private fun PhoneTopBar() {
 @Composable
 private fun PhoneBottomBar(modifier: Modifier = Modifier) {
     val items = listOf(Tab.Home to Icons.Filled.Home, Tab.Live to Icons.Filled.LiveTv, Tab.Movies to Icons.Filled.Movie,
-        Tab.Series to Icons.Filled.VideoLibrary, Tab.Sport to Icons.Filled.SportsSoccer)
+        Tab.Series to Icons.Filled.VideoLibrary, Tab.Sport to Icons.Filled.SportsSoccer, Tab.Darts to Icons.Filled.TrackChanges)
     Column(modifier.fillMaxWidth().background(Color(0xF70B0D12))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
         Row(Modifier.fillMaxWidth().height(PhoneNavHeight - 1.dp), verticalAlignment = Alignment.CenterVertically) {

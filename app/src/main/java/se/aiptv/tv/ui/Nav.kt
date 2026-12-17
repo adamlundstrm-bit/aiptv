@@ -8,7 +8,7 @@ import se.aiptv.tv.data.Channel
 import se.aiptv.tv.data.Series
 import se.aiptv.tv.data.Vod
 
-enum class Tab(val title: String) { Home("Hem"), Live("Live-TV"), Movies("Filmer"), Series("Serier"), Sport("Sport"), Search("Sök"), Settings("Inställningar") }
+enum class Tab(val title: String) { Home("Hem"), Live("Live-TV"), Movies("Filmer"), Series("Serier"), Sport("Sport"), Darts("Dart"), Search("Sök"), Settings("Inställningar") }
 
 sealed interface Route {
     data class MovieDetail(val vod: Vod) : Route

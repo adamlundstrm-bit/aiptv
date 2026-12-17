@@ -1,0 +1,38 @@
+# Dartdata till appens Dart-flik: turneringskalendern och spelschemat med resultat (från Wikipedia).
+# Läggs som darts.json i releasen "data" (inte en appversion – TV:arna uppdaterar sig inte av den).
+# Körs var 20:e minut under speltid så att dagens resultat hänger med, och en gång mitt i natten.
+name: Dartdata till appen
+
+on:
+  schedule:
+    - cron: '*/20 11-23 * * *'   # 12–01 svensk vintertid, när PDC spelar
+    - cron: '40 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: darts
+  cancel-in-progress: true
+
+jobs:
+  darts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bygg darts.json
+        run: python3 .github/scripts/build_darts.py out && ls -la out
+
+      - name: Ladda upp till releasen "data"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view data >/dev/null 2>&1; then
+            gh release create data --title "Data till appen (uppdateras varje natt)" \
+              --notes "Färdigräknade IMDb-betyg och TMDB-listor som appen hämtar. Inte en appversion." \
+              --prerelease --latest=false
+          fi
+          gh release upload data out/darts.json --clobber

@@ -17,6 +17,9 @@ object DataFeed {
         if (!u.contains("/releases/")) null else u.substringBefore("/releases/") + "/releases/download/data/"
     }
 
+    /** Adressen till en fil i data-releasen, eller null om appen inte vet var releaserna ligger. */
+    fun url(file: String): String? = base?.plus(file)
+
     /** IMDb-betygen i appens eget format (redan sorterade), packade. Skrivs till [target]. Returnerar false om det inte gick. */
     suspend fun imdb(target: File): Boolean = withContext(Dispatchers.IO) {
         val b = base ?: return@withContext false
