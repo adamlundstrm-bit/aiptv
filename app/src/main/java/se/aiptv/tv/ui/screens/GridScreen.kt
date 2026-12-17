@@ -1,5 +1,10 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.data.Series
+import se.aiptv.tv.data.Vod
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,7 +51,7 @@ fun GridScreen(kind: String) {
     val isVod = kind == "vod"
     val lib = if (isVod) Library.vod?.cats else Library.series?.cats
     if (lib == null) { Placeholder(Library.error ?: "Laddar…", Modifier.padding(top = 140.dp)); return }
-    val cats = remember(lib, Store.rev) { Library.visibleCats(lib) }
+    val cats = remember(lib, Store.viewer.id, Store.settings.hiddenCats.size) { Library.visibleCats(lib) }
     val cat = if (isVod) GridUi.vodCat else GridUi.seriesCat
     val setCat: (String) -> Unit = { if (isVod) GridUi.vodCat = it else GridUi.seriesCat = it }
     val d = Store.d
@@ -67,15 +72,11 @@ fun GridScreen(kind: String) {
         }
         Spacer(Modifier.height(6.dp))
         if (isVod) {
-            val list = remember(cat, GridUi.sort, Library.vod, Store.rev) {
-                val l = Library.vodIn(cat)
-                when (GridUi.sort) {
-                    "az" -> l.sortedBy { it.name.lowercase() }
-                    "new" -> l.sortedByDescending { it.added }
-                    "rating" -> l.sortedByDescending { it.rating }
-                    else -> l
-                }
+            val listState = produceState<List<Vod>?>(initialValue = null, cat, GridUi.sort, Library.vod, d.favVod.size, Store.viewer.id) {
+                value = null
+                value = withContext(Dispatchers.Default) { sortVod(Library.vodIn(cat), GridUi.sort) }
             }
+            val list = listState.value ?: run { Placeholder("Laddar…"); return@Column }
             if (list.isEmpty()) Placeholder(if (cat == "fav") "Inga favoritfilmer ännu." else "Inga filmer här.")
             Text("${list.size} filmer", Modifier.padding(start = 48.dp), fontSize = 12.sp, color = C.Faint)
             LazyVerticalGrid(GridCells.Adaptive(132.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
@@ -87,15 +88,11 @@ fun GridScreen(kind: String) {
                 }
             }
         } else {
-            val list = remember(cat, GridUi.sort, Library.series, Store.rev) {
-                val l = Library.seriesIn(cat)
-                when (GridUi.sort) {
-                    "az" -> l.sortedBy { it.name.lowercase() }
-                    "new" -> l.sortedByDescending { it.added }
-                    "rating" -> l.sortedByDescending { it.rating }
-                    else -> l
-                }
+            val listState = produceState<List<Series>?>(initialValue = null, cat, GridUi.sort, Library.series, d.favSeries.size, Store.viewer.id) {
+                value = null
+                value = withContext(Dispatchers.Default) { sortSeries(Library.seriesIn(cat), GridUi.sort) }
             }
+            val list = listState.value ?: run { Placeholder("Laddar…"); return@Column }
             if (list.isEmpty()) Placeholder(if (cat == "fav") "Inga favoritserier ännu." else "Inga serier här.")
             Text("${list.size} serier", Modifier.padding(start = 48.dp), fontSize = 12.sp, color = C.Faint)
             LazyVerticalGrid(GridCells.Adaptive(132.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
@@ -106,4 +103,18 @@ fun GridScreen(kind: String) {
             }
         }
     }
+}
+
+private fun sortVod(l: List<Vod>, sort: String): List<Vod> = when (sort) {
+    "az" -> l.sortedBy { it.name.lowercase() }
+    "new" -> l.sortedByDescending { it.added }
+    "rating" -> l.sortedByDescending { it.rating }
+    else -> l
+}
+
+private fun sortSeries(l: List<Series>, sort: String): List<Series> = when (sort) {
+    "az" -> l.sortedBy { it.name.lowercase() }
+    "new" -> l.sortedByDescending { it.added }
+    "rating" -> l.sortedByDescending { it.rating }
+    else -> l
 }

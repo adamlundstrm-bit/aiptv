@@ -3,9 +3,8 @@ package se.aiptv.tv.data
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -15,8 +14,20 @@ class LiveLib(val cats: List<Category>, val channels: List<Channel>) {
     }
     val byEpgId: Map<String, List<Channel>> = channels.filter { !it.epgId.isNullOrBlank() }.groupBy { it.epgId!!.lowercase() }
 }
-class VodLib(val cats: List<Category>, val items: List<Vod>) { val byId = items.associateBy { it.id } }
-class SeriesLib(val cats: List<Category>, val items: List<Series>) { val byId = items.associateBy { it.id } }
+class VodLib(val cats: List<Category>, val items: List<Vod>) {
+    val byId = items.associateBy { it.id }
+    // Räknas ut en gång vid inläsning (i bakgrunden) – inte varje gång skärmen ritas.
+    private val rank = cats.withIndex().associate { it.value.id to it.index }
+    val preferred: List<Vod> = items.sortedWith(compareBy<Vod> { it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999 }.thenByDescending { it.added }).take(600)
+    val newest: List<Vod> = items.sortedByDescending { it.added }.take(600)
+    val topRated: List<Vod> = items.filter { it.rating >= 7f && !it.logo.isNullOrBlank() }.sortedByDescending { it.rating }.take(200)
+}
+class SeriesLib(val cats: List<Category>, val items: List<Series>) {
+    val byId = items.associateBy { it.id }
+    private val rank = cats.withIndex().associate { it.value.id to it.index }
+    val preferred: List<Series> = items.sortedWith(compareBy<Series> { it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999 }.thenByDescending { it.added }).take(600)
+    val newest: List<Series> = items.sortedByDescending { it.added }.take(600)
+}
 
 /** Biblioteket för aktivt konto, i minnet. Laddas från diskcache – servern kontaktas högst en gång i veckan. */
 object Library {
@@ -34,11 +45,11 @@ object Library {
         loading = true
         error = null
         try {
-            coroutineScope {
-                val l: Deferred<Unit> = async { loadLive(a, force) }
-                val v: Deferred<Unit> = async { loadVod(a, force) }
-                val s: Deferred<Unit> = async { loadSeries(a, force) }
-                l.await(); v.await(); s.await()
+            // En lista i taget: kanalerna blir klara först och TV:n behöver inte hålla allt i minnet samtidigt.
+            withContext(Dispatchers.Default) {
+                loadLive(a, force)
+                loadVod(a, force)
+                loadSeries(a, force)
             }
         } catch (e: OutOfMemoryError) {
             live = null; vod = null; series = null; System.gc()
@@ -126,6 +137,8 @@ object Library {
         return itemCats.isEmpty() || itemCats.any { it !in hidden }
     }
 
+    fun vodAllowed(v: Vod): Boolean = vod?.let { allowed(v.cats, it.cats) } ?: true
+
     fun channelsIn(catId: String?): List<Channel> {
         val l = live ?: return emptyList()
         val list = when (catId) {
@@ -145,7 +158,7 @@ object Library {
         val list = when (catId) {
             null, "all" -> l.items
             "fav" -> l.items.filter { it.id.toString() in Store.d.favVod }
-            "new" -> l.items.sortedByDescending { it.added }.take(300)
+            "new" -> l.newest.take(300)
             else -> l.items.filter { catId in it.cats }
         }
         return list.filter { allowed(it.cats, l.cats) }
@@ -156,7 +169,7 @@ object Library {
         val list = when (catId) {
             null, "all" -> l.items
             "fav" -> l.items.filter { it.id.toString() in Store.d.favSeries }
-            "new" -> l.items.sortedByDescending { it.added }.take(300)
+            "new" -> l.newest.take(300)
             else -> l.items.filter { catId in it.cats }
         }
         return list.filter { allowed(it.cats, l.cats) }
@@ -165,18 +178,12 @@ object Library {
     /** Filmer/serier i de högst prioriterade kategorierna (SE före SCA osv.) – för startsidans rader. */
     fun preferredVod(limit: Int): List<Vod> {
         val l = vod ?: return emptyList()
-        val rank = l.cats.withIndex().associate { it.value.id to it.index }
-        return l.items.filter { allowed(it.cats, l.cats) }.sortedWith(
-            compareBy<Vod> { it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999 }.thenByDescending { it.added }
-        ).take(limit)
+        return l.preferred.asSequence().filter { allowed(it.cats, l.cats) }.take(limit).toList()
     }
 
     fun preferredSeries(limit: Int): List<Series> {
         val l = series ?: return emptyList()
-        val rank = l.cats.withIndex().associate { it.value.id to it.index }
-        return l.items.filter { allowed(it.cats, l.cats) }.sortedWith(
-            compareBy<Series> { it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999 }.thenByDescending { it.added }
-        ).take(limit)
+        return l.preferred.asSequence().filter { allowed(it.cats, l.cats) }.take(limit).toList()
     }
 
     class SearchResult(val channels: List<Channel>, val vods: List<Vod>, val series: List<Series>)

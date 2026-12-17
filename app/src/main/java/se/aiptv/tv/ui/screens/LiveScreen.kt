@@ -1,5 +1,7 @@
 package se.aiptv.tv.ui.screens
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,8 +66,13 @@ object LiveUi { var cat by mutableStateOf("all") }
 fun LiveScreen() {
     @Suppress("UNUSED_VARIABLE") val rev = Store.rev
     val lib = Library.live ?: run { Placeholder(Library.error ?: "Laddar kanaler…", Modifier.padding(top = 140.dp)); return }
-    val cats = remember(lib, Store.rev) { Library.liveCats() }
-    val channels = remember(lib, LiveUi.cat, Store.rev) { Library.channelsIn(LiveUi.cat) }
+    val sweOnly = Store.settings.liveSweOnly
+    val cats = remember(lib, sweOnly, Store.viewer.id) { Library.liveCats() }
+    val d = Store.d
+    // Kanallistan räknas ut i bakgrunden – bara när kategori, favoriter eller historik ändras.
+    val channels by produceState(emptyList<Channel>(), lib, LiveUi.cat, sweOnly, d.favLive.size, d.hist.firstOrNull()?.id, Store.viewer.id) {
+        value = withContext(Dispatchers.Default) { Library.channelsIn(LiveUi.cat) }
+    }
     var focused by remember { mutableStateOf<Channel?>(null) }
 
     Row(Modifier.fillMaxSize().padding(top = 74.dp, start = 40.dp, end = 32.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {

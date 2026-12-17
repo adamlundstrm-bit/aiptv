@@ -131,9 +131,11 @@ object Imdb {
                 val old = !file.exists() || System.currentTimeMillis() - file.lastModified() > 7L * 86_400_000
                 if (old) build()
                 if (data == null && file.exists()) data = load()
+            } catch (e: OutOfMemoryError) {
+                data = null; System.gc()   // IMDb-betyg hoppas över hellre än att appen kraschar
             } catch (e: Exception) {
                 Log.e(e)
-                if (data == null && file.exists()) data = try { load() } catch (_: Exception) { null }
+                if (data == null && file.exists()) data = try { load() } catch (_: Throwable) { null }
             }
         }
     }

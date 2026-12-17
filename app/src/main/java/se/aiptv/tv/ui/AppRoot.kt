@@ -96,7 +96,7 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
         if (account == null) return@LaunchedEffect
         Library.loadAll()
         try { Xtream.accountInfo(account) } catch (_: Exception) {}
-        launch { Imdb.ensure() }
+        launch { delay(15_000); Imdb.ensure() }   // efter biblioteket, så att TV:n inte gör allt på en gång
         launch { Sports.refreshBroadcasts() }
     }
 

@@ -71,13 +71,15 @@ fun HomeScreen() {
     }
 
     // Utvald titel: senast påbörjade film, annars en ny film i en prioriterad kategori.
-    val featured: Vod? = remember(vod, Store.rev) {
+    val featured: Vod? = remember(vod, d.resume.size) {
         val resumed = d.resume.entries.filter { it.key.startsWith("m") }.maxByOrNull { it.value.at }?.key?.drop(1)?.toIntOrNull()
         resumed?.let { vod?.byId?.get(it) } ?: Library.preferredVod(40).filter { !it.logo.isNullOrBlank() }.maxByOrNull { it.rating }
     }
     var meta by remember(featured) { mutableStateOf<Meta?>(null) }
     LaunchedEffect(featured) { featured?.let { meta = MetaRepo.get("movie", it.name, it.year, it.tmdb) } }
-    val topRated = remember(vod) { Library.vodIn("all").filter { it.rating >= 7f && !it.logo.isNullOrBlank() }.sortedByDescending { it.rating }.take(30) }
+    val topRated = remember(vod, Store.viewer.id) { vod?.topRated?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
+    val newVodList = remember(vod, Store.viewer.id) { Library.preferredVod(30) }
+    val newSeriesList = remember(series, Store.viewer.id) { Library.preferredSeries(30) }
     val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { playFr.requestFocus() } catch (_: Exception) {} }
 
@@ -155,7 +157,7 @@ fun HomeScreen() {
             }
         }
 
-        val newVod = Library.preferredVod(30)
+        val newVod = newVodList
         if (newVod.isNotEmpty()) item {
             RowTitle("Nya filmer")
             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -177,7 +179,7 @@ fun HomeScreen() {
             Spacer(Modifier.height(18.dp))
         }
 
-        val newSeries = Library.preferredSeries(30)
+        val newSeries = newSeriesList
         if (newSeries.isNotEmpty()) item {
             RowTitle("Nya serier")
             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
