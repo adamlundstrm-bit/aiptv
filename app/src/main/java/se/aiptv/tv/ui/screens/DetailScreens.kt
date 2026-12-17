@@ -94,7 +94,7 @@ private fun MetaLine(meta: Meta?, year: String, extra: String = "") {
 private fun CastRow(cast: List<CastMember>) {
     if (cast.isEmpty()) return
     RowTitle("Skådespelare", Modifier.padding(top = 4.dp))
-    LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+    se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         items(cast) { c ->
             Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Focusable(onClick = {}, shape = RoundedCornerShape(50), scale = 1.08f) { Avatar(initials(c.name), c.photo, 84.dp) }
@@ -268,7 +268,7 @@ fun SeriesDetailScreen(s: Series) {
                 Spacer(Modifier.height(18.dp))
             }
             if (seasons.size > 1) item {
-                LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(seasons) { se -> Chip("Säsong $se", se == season, { season = se }) }
                 }
                 Spacer(Modifier.height(10.dp))

@@ -35,7 +35,7 @@ object Actions {
     var prevChannel: Channel? = null
         private set
 
-    fun playChannel(ch: Channel, forceVariant: String? = null) {
+    fun playChannel(ch: Channel, forceVariant: String? = null, open: Boolean = true) {
         val a = Store.account ?: return
         val cur = Player.req?.channel
         if (cur != null && cur.key != ch.key) prevChannel = cur
@@ -45,7 +45,7 @@ object Actions {
             subKey = "l" + ch.key, channel = ch, image = ch.logo, favKey = ch.key, favType = "live",
         ))
         addHist("live", ch.key)
-        openPlayer?.invoke()
+        if (open) openPlayer?.invoke()
     }
 
     /** Catch-up: spela ett program från början (kräver arkiv hos leverantören). */

@@ -141,7 +141,7 @@ fun HomeScreen() {
             .distinctBy { (it.channel?.key ?: "") + it.title }.take(20) else emptyList()
         if (sportNow.isNotEmpty() || sportLater.isNotEmpty()) item {
             RowTitle(if (sportNow.isNotEmpty()) "Sport just nu" else "Sport senare idag")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(sportNow.ifEmpty { sportLater }) { b -> SportNowCard(b) }
             }
             Spacer(Modifier.height(18.dp))
@@ -151,7 +151,7 @@ fun HomeScreen() {
         val resumes = d.resume.entries.sortedByDescending { it.value.at }.take(20)
         if (resumes.isNotEmpty()) item {
             RowTitle("Fortsätt titta")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(resumes, key = { it.key }) { (k, r) ->
                     WideCard(MetaRepo.cleanTitle(r.title).ifBlank { r.title }, r.image.ifBlank { null }, onClick = {
                         val (type, id) = r.ref.split(":").let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
@@ -169,7 +169,7 @@ fun HomeScreen() {
         val upcoming = Sports.visible().filter { it.end > System.currentTimeMillis() }.take(15)
         if (upcoming.isNotEmpty()) item {
             RowTitle("Dina lag och serier")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(upcoming) { b ->
                     WideCard(b.title, b.channel?.logo, onClick = { if (b.channel != null && b.liveNow) Actions.playChannel(b.channel) else Nav.tab = se.aiptv.tv.ui.Tab.Sport },
                         subtitle = whenText(b.start) + " · " + b.channelName, badge = if (b.liveNow) "LIVE" else null, imageFit = ContentScale.Fit,
@@ -185,7 +185,7 @@ fun HomeScreen() {
         listOf("Favoritkanaler" to favCh, "Senast sedda kanaler" to recentCh).forEach { (title, list) ->
             if (list.isNotEmpty()) item {
                 RowTitle(title)
-                LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+                se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                     items(list, key = { it.key }) { ch ->
                         WideCard(ch.name, ch.logo, onClick = { Actions.playChannel(ch) }, width = 180.dp, imageFit = ContentScale.Fit,
                             onLongClick = { Nav.push(Route.Sources(ch)) })
@@ -198,7 +198,7 @@ fun HomeScreen() {
         val newVod = newVodList
         if (newVod.isNotEmpty()) item {
             RowTitle("Nya filmer")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(newVod, key = { it.id }) { v ->
                     PosterCard(v.name, v.logo, { Nav.push(Route.MovieDetail(v)) }, subtitle = v.year, watched = "m${v.id}" in d.watched,
                         progress = d.resume["m${v.id}"]?.let { (it.t / it.d).toFloat() })
@@ -215,7 +215,7 @@ fun HomeScreen() {
                         color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                     Text("  Populärt just nu", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
                 }
-                LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+                se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                     items(list.withIndex().toList(), key = { it.value.tmdbId.toString() + "/" + it.index }) { (i, x) ->
                         PosterCard(x.title, x.poster ?: x.vod?.logo ?: x.series?.cover, {
                             x.vod?.let { v -> Nav.push(Route.MovieDetail(v)) } ?: x.series?.let { sr -> Nav.push(Route.SeriesDetail(sr)) }
@@ -230,7 +230,7 @@ fun HomeScreen() {
         // Nyheter i 4K
         if (uhdList.isNotEmpty()) item {
             RowTitle("Nyheter i 4K")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(uhdList, key = { it.id }) { v ->
                     PosterCard(MetaRepo.cleanTitle(v.name).ifBlank { v.name }, v.logo, { Nav.push(Route.MovieDetail(v)) }, subtitle = v.year, badge = "4K",
                         progress = d.resume["m${v.id}"]?.let { (it.t / it.d).toFloat() })
@@ -247,7 +247,7 @@ fun HomeScreen() {
                     color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                 Text("  Topplistan genom tiderna", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
             }
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(imdbTop.withIndex().toList(), key = { "t" + it.value.first.tmdbId }) { (i, p) ->
                     val (x, r) = p
                     PosterCard(x.title, x.poster ?: x.vod?.logo, { x.vod?.let { v -> Nav.push(Route.MovieDetail(v)) } },
@@ -261,7 +261,7 @@ fun HomeScreen() {
         val newSeries = newSeriesList
         if (newSeries.isNotEmpty()) item {
             RowTitle("Nya serier")
-            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
+            se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(newSeries, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(Route.SeriesDetail(s)) }, subtitle = s.year) }
             }
         }
@@ -324,6 +324,21 @@ private fun buildHeroes(vod: VodLib?, ser: se.aiptv.tv.data.SeriesLib?, d: se.ai
     return out
 }
 
+/**
+ * Toppkortets bild. Går den inte att hämta provas en mindre storlek från TMDB och sist affischen,
+ * så att toppkortet aldrig blir helt svart. Felet skrivs i loggen.
+ */
+@Composable
+private fun HeroImage(url: String, fallback: String?) {
+    var attempt by remember(url) { mutableIntStateOf(0) }
+    val tries = remember(url, fallback) {
+        listOfNotNull(url, url.replace("/t/p/w1280/", "/t/p/w780/").takeIf { it != url }, fallback?.takeIf { it.isNotBlank() && it != url })
+    }
+    val u = tries.getOrNull(attempt) ?: return
+    AsyncImage(u, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+        onError = { e -> se.aiptv.tv.data.Log.i("Toppbilden gick inte att visa: $u ($e)"); attempt++ })
+}
+
 @Composable
 private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus: () -> Unit) {
     val ctx = LocalContext.current
@@ -359,7 +374,7 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
     } else Modifier)) {
         val heroBg = h?.backdrop ?: meta?.backdrop ?: if (metaTried) h?.vod?.logo ?: h?.series?.cover else null
         Crossfade(targetState = heroBg, animationSpec = tween(700), label = "hero") { bg ->
-            if (bg != null) AsyncImage(bg, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize())
+            if (bg != null) HeroImage(bg, h?.vod?.logo ?: h?.series?.cover) else Box(Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 520f)))

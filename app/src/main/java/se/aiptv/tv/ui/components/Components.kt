@@ -10,6 +10,12 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -323,5 +329,47 @@ fun PhoneBack(modifier: Modifier = Modifier) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tillbaka", tint = C.Text, modifier = Modifier.size(22.dp))
         }
+    }
+}
+
+
+/**
+ * Vågrät rad med kort. På TV och mobil är det en vanlig LazyRow. På datorn visas pilar i radens kanter när
+ * musen är över raden (klick bläddrar en skärmbredd), och hjulet med Shift eller styrplattans sidsvep flyttar raden.
+ */
+@Composable
+fun ScrollRow(
+    modifier: Modifier = Modifier,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    if (!se.aiptv.tv.ui.LocalKeyboardFirst.current) {
+        androidx.compose.foundation.lazy.LazyRow(modifier, state, contentPadding, horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content)
+        return
+    }
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun page(dir: Int) {
+        val w = state.layoutInfo.viewportSize.width
+        scope.launch { state.animateScrollBy(dir * w * 0.8f) }
+    }
+    Box(Modifier.hoverable(hover)) {
+        androidx.compose.foundation.lazy.LazyRow(modifier, state, contentPadding, horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content)
+        if (hovered && state.canScrollBackward) RowArrow(false, Modifier.align(Alignment.CenterStart)) { page(-1) }
+        if (hovered && state.canScrollForward) RowArrow(true, Modifier.align(Alignment.CenterEnd)) { page(1) }
+    }
+}
+
+@Composable
+private fun RowArrow(right: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.padding(horizontal = 8.dp).size(48.dp).clip(CircleShape).background(Color(0xCC0A0B0F))
+        .border(1.dp, Color(0x33FFFFFF), CircleShape)
+        .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(if (right) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            if (right) "Nästa" else "Föregående", tint = C.Text, modifier = Modifier.size(30.dp))
     }
 }

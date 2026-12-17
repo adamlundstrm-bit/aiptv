@@ -73,7 +73,7 @@ fun GridScreen(kind: String) {
         Spacer(Modifier.height(10.dp))
         val special = if (isVod) listOf("cont" to "▶ Fortsätt titta", "hist" to "Senast sedda", "fav" to "★ Favoriter", "new" to "Nytt", "all" to "Alla")
                       else listOf("cont" to "▶ Fortsätt titta", "fav" to "★ Favoriter", "new" to "Nytt", "all" to "Alla")
-        LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(special) { (id, t) -> Chip(t, cat == id, { setCat(id) }) }
             items(cats, key = { it.id }) { c -> Chip(c.name, cat == c.id, { setCat(c.id) }) }
         }

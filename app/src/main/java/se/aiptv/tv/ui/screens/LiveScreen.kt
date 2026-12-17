@@ -48,6 +48,13 @@ import se.aiptv.tv.data.Library
 import se.aiptv.tv.data.Store
 import se.aiptv.tv.data.Xtream
 import se.aiptv.tv.player.Actions
+import se.aiptv.tv.player.Msg
+import se.aiptv.tv.player.Player
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.viewinterop.AndroidView
+import org.videolan.libvlc.util.VLCVideoLayout
 import se.aiptv.tv.ui.C
 import se.aiptv.tv.ui.Nav
 import se.aiptv.tv.ui.Route
@@ -62,6 +69,27 @@ private val HM = SimpleDateFormat("HH:mm", Locale("sv", "SE"))
 fun hm(t: Long): String = HM.format(t)
 
 object LiveUi { var cat by mutableStateOf("all") }
+
+/**
+ * Dator: förhandsruta i Live-TV. Första klicket på en kanal spelar den i rutan till höger,
+ * nästa klick (på samma kanal eller på rutan) öppnar den i helskärm. Används inte på TV eller mobil.
+ */
+object LivePreview {
+    var on by mutableStateOf(false)
+
+    fun click(ch: Channel) {
+        if (on && Player.req?.let { it.live && it.channel?.key == ch.key } == true) { full(); return }
+        on = true
+        Actions.playChannel(ch, open = false)
+    }
+
+    fun full() { if (Player.req != null) Nav.push(Route.Player) }
+
+    fun stop() { if (on) { on = false; if (Player.req?.live == true) Player.stop() } }
+
+    /** Lämnar man helskärm fortsätter kanalen i rutan (bara om den startades härifrån). */
+    fun keepsPlaying(r: se.aiptv.tv.player.PlayRequest?): Boolean = on && r != null && r.live && Nav.tab == se.aiptv.tv.ui.Tab.Live
+}
 
 @Composable
 fun LiveScreen() {
@@ -84,6 +112,7 @@ fun LiveScreen() {
     }
 
     if (Ui.phone) { PhoneLive(cats, channels); return }
+    val desktop = Ui.desktop
 
     Row(Modifier.fillMaxSize().padding(top = Ui.top, start = 40.dp, end = 32.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         // Kategorier (SE och SCA först)
@@ -112,9 +141,12 @@ fun LiveScreen() {
             if (channels.isEmpty()) Placeholder(if (LiveUi.cat == "fav") "Inga favoriter ännu – håll in OK på en kanal i spelaren eller tryck ★." else "Inga kanaler här.")
             val state = rememberLazyListState()
             LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 6.dp)) {
-                items(channels, key = { it.key }) { ch -> ChannelRow(ch, onFocus = { focused = ch }) }
+                items(channels, key = { it.key }) { ch ->
+                    ChannelRow(ch, onFocus = { focused = ch }, onClick = if (desktop) ({ focused = ch; LivePreview.click(ch) }) else null)
+                }
             }
         }
+        if (desktop) { PreviewPanel(focused); return@Row }
         // Programguide för markerad kanal
         Box(Modifier.width(300.dp).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(C.Panel)) {
             val ch = focused
@@ -137,7 +169,7 @@ private fun CatRow(name: String, count: Int?, selected: Boolean, onSelect: () ->
 }
 
 @Composable
-fun ChannelRow(ch: Channel, onFocus: () -> Unit, compact: Boolean = false, focusRequester: androidx.compose.ui.focus.FocusRequester? = null) {
+fun ChannelRow(ch: Channel, onFocus: () -> Unit, compact: Boolean = false, focusRequester: androidx.compose.ui.focus.FocusRequester? = null, onClick: (() -> Unit)? = null) {
     val a = Store.account
     val epg by produceState<List<EpgItem>?>(null, ch.key) {
         delay(250) // vänta tills raden faktiskt syns innan guiden hämtas
@@ -146,7 +178,7 @@ fun ChannelRow(ch: Channel, onFocus: () -> Unit, compact: Boolean = false, focus
     val now = System.currentTimeMillis()
     val cur = epg?.firstOrNull { it.start <= now && now < it.end }
     val playing = se.aiptv.tv.player.Player.req?.channel?.key == ch.key
-    Focusable(onClick = { Actions.playChannel(ch) }, onLongClick = { Nav.push(Route.Sources(ch)) }, onFocus = onFocus, focusRequester = focusRequester,
+    Focusable(onClick = onClick ?: { Actions.playChannel(ch) }, onLongClick = { Nav.push(Route.Sources(ch)) }, onFocus = onFocus, focusRequester = focusRequester,
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), scale = 1.02f,
         bg = if (playing) Color(0xFF2A2213) else Color.Transparent, focusedBg = C.Panel2) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +200,40 @@ fun ChannelRow(ch: Channel, onFocus: () -> Unit, compact: Boolean = false, focus
                     ProgressBar((now - cur.start).toFloat() / (cur.end - cur.start), Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)))
                 }
             }
+        }
+    }
+}
+
+/** Dator: kanalen spelas i en ruta överst, programguiden under. */
+@Composable
+private fun PreviewPanel(focused: Channel?) {
+    // Stoppa förhandsvisningen när man lämnar Live-TV (men inte när man går till helskärm – sidan ligger kvar under spelaren).
+    DisposableEffect(Unit) { onDispose { LivePreview.stop() } }
+    val r = Player.req
+    val showing = LivePreview.on && r != null && r.live && r.channel != null
+    // Videon kopplas hit igen när man kommer tillbaka från helskärm (spelaren kopplar loss sin egen yta när den stängs).
+    val layout = remember { mutableStateOf<VLCVideoLayout?>(null) }
+    val top = Nav.top
+    LaunchedEffect(top, showing, layout.value) { if (top == null && showing) layout.value?.let { Player.attach(it) } }
+    Column(Modifier.width(440.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp)).background(Color.Black)
+            .clickable(enabled = showing && top == null) { LivePreview.full() }, contentAlignment = Alignment.Center) {
+            if (showing) {
+                AndroidView(factory = { ctx -> VLCVideoLayout(ctx).also { layout.value = it } }, modifier = Modifier.fillMaxSize())
+                when (Player.msg) {
+                    Msg.Loading -> Text(Player.msgText.ifBlank { "Laddar…" }, color = C.Muted, fontSize = 13.sp)
+                    Msg.Error, Msg.Info -> Text(Player.msgText, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                    else -> {}
+                }
+                Text("Klicka igen för helskärm", Modifier.align(Alignment.BottomEnd).padding(10.dp).clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, color = C.Text)
+            } else Text("Klicka på en kanal för att se den här.\nKlicka igen för helskärm.", color = C.Muted, fontSize = 13.sp,
+                modifier = Modifier.padding(24.dp))
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(C.Panel)) {
+            val ch = focused ?: r?.channel?.takeIf { showing }
+            if (ch == null) Placeholder("Markera en kanal för att se programguiden.\n\nHåll in en kanal för att välja källa")
+            else ChannelGuide(ch)
         }
     }
 }
