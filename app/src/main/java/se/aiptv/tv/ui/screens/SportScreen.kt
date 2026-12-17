@@ -1,5 +1,7 @@
 package se.aiptv.tv.ui.screens
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Brush
 import se.aiptv.tv.ui.TopBarDown
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.remember
@@ -84,18 +86,22 @@ fun SportScreen() {
             Placeholder("Du följer inget ännu. Välj till exempel Luleå Hockey, Formel 1, längdskidor eller Vinterstudion – appen letar upp sändningarna i programguiden åt dig.")
         }
         items(follows, key = { it.id }) { f ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.Panel).padding(22.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(sportColors(f).first.copy(alpha = 0.22f), C.Panel, C.Panel)))
+                .padding(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (f.logo.isNotBlank()) AsyncImage(f.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.size(44.dp))
-                    else Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(C.Live), contentAlignment = Alignment.Center) {
-                        Text(f.name.take(3).uppercase(), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                    }
-                    Spacer(Modifier.width(14.dp))
+                    SportBadge(f, 52.dp)
+                    Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(f.name, style = MaterialTheme.typography.headlineMedium)
                         Text(when (f.kind) { "team" -> f.leagueName; "f1" -> "Formel 1 · kalender och ställning"; else -> "Sändningar i programguiden · söker på " + f.keywords.take(4).joinToString(", ") }, color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    PillButton("Sluta följa", { Store.edit { Store.d.follows.removeAll { it.id == f.id } }; scope.launch { Sports.refreshBroadcasts() } })
+                    val idx = follows.indexOfFirst { it.id == f.id }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (idx > 0) PillButton("▲ Upp", { moveFollow(f.id, -1) })
+                        if (idx < follows.size - 1) PillButton("▼ Ner", { moveFollow(f.id, 1) })
+                        PillButton("Sluta följa", { Store.edit { Store.d.follows.removeAll { it.id == f.id } }; scope.launch { Sports.refreshBroadcasts() } })
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 when (f.kind) {
@@ -133,7 +139,8 @@ private fun TeamSection(f: Follow, spoiler: Boolean) {
                     val shown = (fx.v.filter { it.live } + fx.v.filter { it.start > now - 3 * 3_600_000L && !it.finished && !it.live }.take(4)).distinctBy { it.id }
                     val recent = if (spoiler) emptyList() else fx.v.filter { it.finished && it.start > now - 7 * 86_400_000L }.takeLast(2)
                     if (shown.isEmpty() && recent.isEmpty()) Text("Inga kommande matcher.", color = C.Muted, fontSize = 13.sp)
-                    shown.forEach { FixtureCard(it, spoiler) }
+                    shown.firstOrNull()?.let { NextMatchHero(it, spoiler) }
+                    shown.drop(1).forEach { FixtureCard(it, spoiler) }
                     if (recent.isNotEmpty()) {
                         Text("Senaste", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = C.Muted, modifier = Modifier.padding(top = 6.dp))
                         recent.reversed().forEach { FixtureCard(it, spoiler) }
@@ -172,8 +179,14 @@ private fun FixtureCard(fx: Fixture, spoiler: Boolean) {
                 if (live) Tag("LIVE", C.Live) else Text(whenText(fx.start), fontSize = 12.sp, color = C.Muted, maxLines = 2)
             }
             Column(Modifier.weight(1f)) {
-                val score = if (!spoiler && fx.scoreHome != null && fx.scoreAway != null && (fx.live || fx.finished)) "  ${fx.scoreHome} – ${fx.scoreAway}  " else "  –  "
-                Text(fx.home + score + fx.away, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val score = if (!spoiler && fx.scoreHome != null && fx.scoreAway != null && (fx.live || fx.finished)) "${fx.scoreHome} – ${fx.scoreAway}" else "–"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TeamLogo(fx.homeLogo, fx.home, 24.dp)
+                    Text(fx.home, Modifier.padding(start = 8.dp).weight(1f, fill = false), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("  $score  ", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = if (score == "–") C.Muted else C.Text)
+                    Text(fx.away, Modifier.padding(end = 8.dp).weight(1f, fill = false), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TeamLogo(fx.awayLogo, fx.away, 24.dp)
+                }
                 when {
                     fx.finished -> Text("Slut", fontSize = 12.sp, color = C.Faint)
                     cast != null -> Text("Sänds på ${cast.channelName} från ${hm(cast.start)}" + if (cast.channel == null) " (kanalen finns inte i din lista)" else "",
@@ -202,7 +215,7 @@ fun BroadcastList(list: List<Broadcast>, empty: String) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(110.dp)) { if (b.liveNow) Tag("LIVE", C.Live) else Text(whenText(b.start), fontSize = 12.sp, color = C.Muted) }
                     Text(b.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(b.channelName, fontSize = 12.sp, color = if (b.channel != null) C.Ok else C.Faint, maxLines = 1)
+                    ChannelLogo(b)
                 }
             }
         }
@@ -223,7 +236,8 @@ private fun StandingsTable(rows: List<StandingRow>, highlight: Int) {
                 verticalAlignment = Alignment.CenterVertically) {
                 val w = if (hl) FontWeight.Bold else FontWeight.Normal
                 Text(r.pos.toString(), Modifier.width(26.dp), fontSize = 13.sp, color = C.Muted)
-                Text(r.team, Modifier.weight(1f), fontSize = 13.sp, fontWeight = w, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TeamLogo(r.logo, r.team, 18.dp)
+                Text(r.team, Modifier.padding(start = 6.dp).weight(1f), fontSize = 13.sp, fontWeight = w, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(r.played.toString(), Modifier.width(30.dp), fontSize = 13.sp)
                 Text(r.win.toString(), Modifier.width(30.dp), fontSize = 13.sp)
                 Text(r.lose.toString(), Modifier.width(30.dp), fontSize = 13.sp)
@@ -285,5 +299,128 @@ private fun F1Section(f: Follow, spoiler: Boolean) {
                 }
             }
         }
+    }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Grafik: sportmärken, lagloggor, kanalloggor och "Nästa match".
+// ---------------------------------------------------------------------------------------------
+private fun moveFollow(id: String, dir: Int) = Store.edit {
+    val l = Store.d.follows
+    val i = l.indexOfFirst { it.id == id }; val j = i + dir
+    if (i >= 0 && j in l.indices) { val t = l[i]; l[i] = l[j]; l[j] = t }
+}
+
+/** Färger och symbol per sport. */
+fun sportColors(f: Follow): Pair<Color, Color> = when {
+    f.kind == "f1" -> Color(0xFFE10600) to Color(0xFF6B0000)
+    f.sport == "hockey" || f.kind == "team" -> Color(0xFF2F7DE1) to Color(0xFF0F2D5C)
+    f.sport == "motorsport" -> Color(0xFFF5A524) to Color(0xFF6B3D00)
+    f.sport == "winter" -> Color(0xFF7FD3FF) to Color(0xFF1C4A6B)
+    else -> Color(0xFF8E6CF0) to Color(0xFF34245E)
+}
+
+fun sportSymbol(f: Follow): String = when {
+    f.kind == "f1" -> "F1"
+    f.sport == "hockey" || f.kind == "team" -> "🏒"
+    f.sport == "motorsport" -> "🏁"
+    f.sport == "winter" -> when {
+        f.name.contains("Skidskytte") -> "🎯"; f.name.contains("Alpint") -> "⛷"; f.name.contains("Konståkning") || f.name.contains("Skridsko") -> "⛸"
+        f.name.contains("Curling") -> "🥌"; f.name.contains("Bandy") -> "🏑"; f.name.contains("Vinterstudion") -> "📺"; else -> "❄"
+    }
+    else -> "📺"
+}
+
+@Composable
+fun SportBadge(f: Follow, size: androidx.compose.ui.unit.Dp) {
+    if (f.logo.isNotBlank()) {
+        Box(Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)).padding(6.dp)) {
+            AsyncImage(f.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        return
+    }
+    val (a, b) = sportColors(f)
+    Box(Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
+        val sym = sportSymbol(f)
+        Text(sym, fontSize = if (sym.length > 2) 15.sp else if (sym == "F1") 20.sp else 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+    }
+}
+
+/** Lagets logga, eller initialer i en cirkel om loggan saknas. */
+@Composable
+fun TeamLogo(url: String?, name: String, size: androidx.compose.ui.unit.Dp) {
+    if (!url.isNullOrBlank()) AsyncImage(url, name, contentScale = ContentScale.Fit, modifier = Modifier.size(size))
+    else Box(Modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x26FFFFFF)), contentAlignment = Alignment.Center) {
+        Text(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase(), fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ChannelLogo(b: Broadcast) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val logo = b.channel?.logo
+        if (!logo.isNullOrBlank()) Box(Modifier.size(44.dp, 26.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x14FFFFFF)).padding(3.dp)) {
+            AsyncImage(logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        Text(b.channel?.name ?: b.channelName, Modifier.padding(start = 8.dp).widthIn(max = 150.dp), fontSize = 12.sp,
+            color = if (b.channel != null) C.Ok else C.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Stort kort för lagets nästa (eller pågående) match: båda loggorna, tid, nedräkning och kanal. */
+@Composable
+private fun NextMatchHero(fx: Fixture, spoiler: Boolean) {
+    val casts = Sports.broadcastsFor(fx)
+    val cast = casts.firstOrNull { it.channel != null } ?: casts.firstOrNull()
+    val live = fx.live || (cast?.liveNow == true)
+    Focusable(onClick = {
+        if (cast?.channel != null && live) Actions.playChannel(cast.channel)
+        else if (cast?.channel != null) addReminder(cast)
+        else Toast.show("Ingen sändning hittad i programguiden än – appen letar igen automatiskt.")
+    }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), scale = 1.02f,
+        bg = Color.Transparent, focusedBg = Color.Transparent) { focused ->
+        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
+            if (live) listOf(Color(0xFF5A1018), Color(0xFF1B1F2A)) else listOf(Color(0xFF1E2B45), Color(0xFF151A24))))
+            .padding(18.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (live) Tag("LIVE", C.Live) else Text("NÄSTA MATCH", fontSize = 11.sp, color = C.Muted, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        TeamLogo(fx.homeLogo, fx.home, 64.dp)
+                        Text(fx.home, Modifier.padding(top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        val showScore = !spoiler && live && fx.scoreHome != null && fx.scoreAway != null
+                        Text(if (showScore) "${fx.scoreHome} – ${fx.scoreAway}" else hm(fx.start), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(if (live) "pågår" else countdown(fx.start), fontSize = 12.sp, color = C.Muted)
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        TeamLogo(fx.awayLogo, fx.away, 64.dp)
+                        Text(fx.away, Modifier.padding(top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (cast != null) {
+                    ChannelLogo(cast)
+                    Text(if (cast.channel == null) "Kanalen finns inte i din lista" else if (live) "OK = titta nu" else "OK = påminn mig när den börjar",
+                        fontSize = 11.sp, color = if (focused) C.Text else C.Faint, modifier = Modifier.padding(top = 4.dp))
+                } else Text("Ingen sändning i programguiden än", fontSize = 12.sp, color = C.Faint)
+            }
+        }
+    }
+}
+
+private fun countdown(t: Long): String {
+    val now = System.currentTimeMillis()
+    val min = ((t - now) / 60_000L).toInt()
+    return when {
+        min <= 0 -> "börjar nu"
+        min < 60 -> "om $min min"
+        min < 24 * 60 -> whenText(t)
+        else -> whenText(t) + " · om ${(min + 12 * 60) / (24 * 60)} dagar"
     }
 }
