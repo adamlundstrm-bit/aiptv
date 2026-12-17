@@ -56,6 +56,9 @@ jobs:
         env:
           AIPTV_KEYSTORE: ${{ runner.temp }}/aiptv.jks
           AIPTV_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          # Inbyggda nycklar – tomma om secrets saknas (då får användaren lägga in egna).
+          ORG_GRADLE_PROJECT_TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          ORG_GRADLE_PROJECT_SPORTS_KEY: ${{ secrets.SPORTS_KEY }}
         run: |
           gradle --no-daemon :app:assembleRelease \
             -PBUILD_NUMBER=${{ github.run_number }} \

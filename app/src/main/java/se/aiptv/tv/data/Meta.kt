@@ -25,10 +25,10 @@ object MetaRepo {
     private val mem = HashMap<String, Meta?>()
     private val dir by lazy { File(Net.cacheDir, "meta").apply { mkdirs() } }
 
-    val hasTmdb get() = Store.settings.tmdbKey.isNotBlank()
+    val hasTmdb get() = Store.settings.tmdb.isNotBlank()
 
     private fun tmdbUrl(path: String, extra: String = ""): Pair<String, Map<String, String>> {
-        val key = Store.settings.tmdbKey.trim()
+        val key = Store.settings.tmdb
         return if (key.length > 40) ("https://api.themoviedb.org/3$path?language=sv-SE$extra" to mapOf("Authorization" to "Bearer $key"))
         else ("https://api.themoviedb.org/3$path?api_key=$key&language=sv-SE$extra" to emptyMap())
     }

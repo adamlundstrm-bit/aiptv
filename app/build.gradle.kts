@@ -7,6 +7,9 @@ plugins {
 
 // Sätts automatiskt av GitHub när appen byggs där (se .github/workflows/release.yml).
 val updateUrl: String = (project.findProperty("UPDATE_URL") as String?)?.trim() ?: ""
+// Inbyggda nycklar (GitHub-secrets TMDB_KEY och SPORTS_KEY). Användaren kan ändå lägga in egna.
+val tmdbKey: String = (project.findProperty("TMDB_KEY") as String?)?.trim() ?: ""
+val sportsKey: String = (project.findProperty("SPORTS_KEY") as String?)?.trim() ?: ""
 val buildNumber: Int = (project.findProperty("BUILD_NUMBER") as String?)?.toIntOrNull() ?: 0
 val keystorePath: String? = System.getenv("AIPTV_KEYSTORE")
 val keystorePassword: String? = System.getenv("AIPTV_KEYSTORE_PASSWORD")
@@ -22,6 +25,8 @@ android {
         // Numreras automatiskt av GitHub: bygge nr 7 blir version 1.0.7.
         versionCode = 100 + buildNumber
         versionName = "1.0.$buildNumber"
+        buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
+        buildConfigField("String", "SPORTS_KEY", "\"$sportsKey\"")
     }
 
     signingConfigs {

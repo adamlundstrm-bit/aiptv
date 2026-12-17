@@ -77,7 +77,11 @@ data class Settings(
     val hiddenCats: MutableSet<String> = mutableSetOf(),
     var pin: String = "",                  // PIN för att lämna barnprofil
     var lastUpdateCheck: Long = 0,
-)
+) {
+    /** Egen nyckel om den finns, annars den som är inbyggd i appen. */
+    val tmdb: String get() = tmdbKey.trim().ifBlank { se.aiptv.tv.BuildConfig.TMDB_KEY }
+    val sports: String get() = sportsKey.trim().ifBlank { se.aiptv.tv.BuildConfig.SPORTS_KEY }
+}
 
 @Serializable
 data class AppState(

@@ -89,11 +89,31 @@ object Sports {
     }
 
     // ---------- Hockey via API-Sports ----------
-    val hasKey get() = Store.settings.sportsKey.isNotBlank()
+    val hasKey get() = Store.settings.sports.isNotBlank()
 
+    /**
+     * Gratisnivån hos API-Sports ger ca 100 anrop per dag och nyckel – och den inbyggda nyckeln delas av
+     * alla TV:ar. Därför sparas varje svar på disk i 3 timmar, och vid fel (t.ex. slut på anrop) används
+     * senast sparade svar.
+     */
     private suspend fun hockey(path: String): JSONObject {
         if (!hasKey) throw IOException("Ingen sport-nyckel – lägg in den under Inställningar")
-        val j = Net.obj("https://v1.hockey.api-sports.io$path", mapOf("x-apisports-key" to Store.settings.sportsKey.trim()))
+        val f = File(File(Net.cacheDir, "sport").apply { mkdirs() }, path.replace(Regex("[^A-Za-z0-9]"), "_") + ".json")
+        val ttl = if (path.startsWith("/leagues")) 7 * 86_400_000L else 3 * 3_600_000L
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < ttl) {
+            try { return JSONObject(f.readText()) } catch (_: Exception) {}
+        }
+        return try {
+            val j = hockeyLive(path)
+            try { f.writeText(j.toString()) } catch (_: Exception) {}
+            j
+        } catch (e: Exception) {
+            if (f.exists()) JSONObject(f.readText()) else throw e
+        }
+    }
+
+    private suspend fun hockeyLive(path: String): JSONObject {
+        val j = Net.obj("https://v1.hockey.api-sports.io$path", mapOf("x-apisports-key" to Store.settings.sports))
         val err = j.opt("errors")
         val msg = when (err) {
             is JSONObject -> err.keys().asSequence().joinToString(", ") { err.optString(it) }

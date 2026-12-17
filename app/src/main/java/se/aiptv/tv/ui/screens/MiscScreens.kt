@@ -209,7 +209,8 @@ fun LoginScreen(first: Boolean) {
                 if (!manual) {
                     Text("1. Anslut mobilen till samma wifi som TV:n.\n2. Skanna QR-koden med mobilens kamera.\n3. Fyll i ditt IPTV-konto och tryck Skicka.",
                         style = MaterialTheme.typography.bodyLarge, color = C.Muted)
-                    Text("Valfritt på samma sida: TMDB-nyckel (affischer, skådespelare) och sport-nyckel (tabeller).", fontSize = 13.sp, color = C.Faint)
+                    if (BuildConfig.TMDB_KEY.isBlank() || BuildConfig.SPORTS_KEY.isBlank())
+                        Text("Valfritt på samma sida: TMDB-nyckel (affischer, skådespelare) och sport-nyckel (tabeller).", fontSize = 13.sp, color = C.Faint)
                     if (url != null) Text(url!!.substringBefore("?"), fontSize = 13.sp, color = C.Faint)
                     PillButton("Skriv in med fjärrkontrollen istället", { manual = true }, focusRequester = fr)
                     if (!first) PillButton("Tillbaka", { Nav.pop() })
@@ -396,7 +397,8 @@ fun SettingsScreen() {
                     PillButton("Logga in med mobilen (konto och nycklar)", { Nav.push(se.aiptv.tv.ui.Route.Login) }, primary = true)
                     PillButton("Profiler", { Nav.push(se.aiptv.tv.ui.Route.Who) })
                 }
-                Text("TMDB-nyckel: " + (if (s.tmdbKey.isBlank()) "saknas" else "inlagd") + "   ·   Sport-nyckel: " + (if (s.sportsKey.isBlank()) "saknas" else "inlagd"), fontSize = 13.sp, color = C.Faint)
+                fun keyState(own: String, built: String) = if (own.isNotBlank()) "egen" else if (built.isNotBlank()) "inbyggd" else "saknas"
+                Text("TMDB-nyckel: " + keyState(s.tmdbKey, BuildConfig.TMDB_KEY) + "   ·   Sport-nyckel: " + keyState(s.sportsKey, BuildConfig.SPORTS_KEY), fontSize = 13.sp, color = C.Faint)
             }
         }
         item {
