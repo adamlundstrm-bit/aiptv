@@ -744,6 +744,9 @@ private fun PhoneLiveOverlay(r: PlayRequest, ch: Channel?, epg: List<EpgItem>, c
                 }
             }
             if (ch != null && ch.archive && curProg != null && !r.timeshift) PillButton("Från början", { Actions.playFromStart(ch, curProg) }, primary = true, leading = { PIcon(PIcons.restart, Color(0xFF0A0B0F), 18) })
+            Focusable(onClick = { Player.togglePause() }, shape = CircleShape, scale = 1f, border = false, bg = Color(0x99141820)) { _ ->
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { PIcon(if (Player.paused) PIcons.play else PIcons.pause, C.Text, 24) }
+            }
         }
     }
 }
