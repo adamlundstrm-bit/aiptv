@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import se.aiptv.tv.data.Series
 import se.aiptv.tv.data.Vod
 import kotlinx.coroutines.withContext
@@ -56,18 +57,23 @@ fun GridScreen(kind: String) {
     val setCat: (String) -> Unit = { if (isVod) GridUi.vodCat = it else GridUi.seriesCat = it }
     val d = Store.d
 
-    Column(Modifier.fillMaxSize().padding(top = 74.dp)) {
-        Row(Modifier.padding(start = 48.dp, end = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (isVod) "Filmer" else "Serier", style = MaterialTheme.typography.headlineLarge)
+    Column(Modifier.fillMaxSize().padding(top = Ui.top)) {
+        Row(Modifier.padding(start = Ui.edge, end = Ui.edge), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (isVod) "Filmer" else "Serier", style = if (Ui.phone) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.weight(1f))
-            listOf("default" to "Standard", "az" to "A–Ö", "new" to "Nyast", "rating" to "Betyg").forEach { (k, t) ->
+            val sorts = listOf("default" to "Standard", "az" to "A–Ö", "new" to "Nyast", "rating" to "Betyg")
+            if (Ui.phone) {
+                // Mobil: en knapp som stegar mellan sorteringarna, så att kategorierna får hela bredden.
+                val i = sorts.indexOfFirst { it.first == GridUi.sort }.coerceAtLeast(0)
+                Chip("Sortera: " + sorts[i].second, false, { GridUi.sort = sorts[(i + 1) % sorts.size].first })
+            } else sorts.forEach { (k, t) ->
                 Chip(t, GridUi.sort == k, { GridUi.sort = k }, Modifier.padding(start = 6.dp))
             }
         }
         Spacer(Modifier.height(10.dp))
         val special = if (isVod) listOf("cont" to "▶ Fortsätt titta", "hist" to "Senast sedda", "fav" to "★ Favoriter", "new" to "Nytt", "all" to "Alla")
                       else listOf("cont" to "▶ Fortsätt titta", "fav" to "★ Favoriter", "new" to "Nytt", "all" to "Alla")
-        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(special) { (id, t) -> Chip(t, cat == id, { setCat(id) }) }
             items(cats, key = { it.id }) { c -> Chip(c.name, cat == c.id, { setCat(c.id) }) }
         }
@@ -79,11 +85,11 @@ fun GridScreen(kind: String) {
             }
             val list = listState.value ?: run { Placeholder("Laddar…"); return@Column }
             if (list.isEmpty()) Placeholder(when (cat) { "fav" -> "Inga favoritfilmer ännu – tryck ★ på en film."; "cont", "hist" -> "Du har inte börjat titta på någon film ännu."; else -> "Inga filmer här." })
-            Text("${list.size} filmer", Modifier.padding(start = 48.dp), fontSize = 12.sp, color = C.Faint)
-            LazyVerticalGrid(GridCells.Adaptive(132.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text("${list.size} filmer", Modifier.padding(start = Ui.edge), fontSize = 12.sp, color = C.Faint)
+            LazyVerticalGrid(gridCells(), contentPadding = PaddingValues(horizontal = Ui.edge, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(gridGap()), verticalArrangement = Arrangement.spacedBy(gridGap())) {
                 items(list, key = { it.id }) { v ->
-                    PosterCard(v.name, v.logo, { Nav.push(Route.MovieDetail(v)) }, width = 132.dp,
+                    PosterCard(v.name, v.logo, { Nav.push(Route.MovieDetail(v)) }, width = 132.dp, fill = Ui.phone,
                         subtitle = listOf(v.year, if (v.rating > 0) "★ " + String.format("%.1f", v.rating).replace('.', ',') else "").filter { it.isNotBlank() }.joinToString(" · "),
                         progress = d.resume["m${v.id}"]?.let { (it.t / it.d).toFloat() }, watched = "m${v.id}" in d.watched)
                 }
@@ -95,11 +101,11 @@ fun GridScreen(kind: String) {
             }
             val list = listState.value ?: run { Placeholder("Laddar…"); return@Column }
             if (list.isEmpty()) Placeholder(when (cat) { "fav" -> "Inga favoritserier ännu – tryck ★ på en serie."; "cont", "hist" -> "Du har inte börjat titta på någon serie ännu."; else -> "Inga serier här." })
-            Text("${list.size} serier", Modifier.padding(start = 48.dp), fontSize = 12.sp, color = C.Faint)
-            LazyVerticalGrid(GridCells.Adaptive(132.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text("${list.size} serier", Modifier.padding(start = Ui.edge), fontSize = 12.sp, color = C.Faint)
+            LazyVerticalGrid(gridCells(), contentPadding = PaddingValues(horizontal = Ui.edge, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(gridGap()), verticalArrangement = Arrangement.spacedBy(gridGap())) {
                 items(list, key = { it.id }) { s ->
-                    PosterCard(s.name, s.cover, { Nav.push(Route.SeriesDetail(s)) }, width = 132.dp, subtitle = s.year)
+                    PosterCard(s.name, s.cover, { Nav.push(Route.SeriesDetail(s)) }, width = 132.dp, fill = Ui.phone, subtitle = s.year)
                 }
             }
         }
@@ -119,3 +125,10 @@ private fun sortSeries(l: List<Series>, sort: String): List<Series> = when (sort
     "rating" -> l.sortedByDescending { it.rating }
     else -> l
 }
+
+/** Mobil: tre affischer per rad (som Netflix och Disney+). TV: så många som får plats. */
+@Composable
+private fun gridCells(): GridCells = if (Ui.phone) GridCells.Fixed(3) else GridCells.Adaptive(132.dp)
+
+@Composable
+private fun gridGap() = if (Ui.phone) 10.dp else 20.dp

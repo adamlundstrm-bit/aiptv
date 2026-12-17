@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.background
@@ -82,7 +83,9 @@ fun LiveScreen() {
         }
     }
 
-    Row(Modifier.fillMaxSize().padding(top = 74.dp, start = 40.dp, end = 32.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+    if (Ui.phone) { PhoneLive(cats, channels); return }
+
+    Row(Modifier.fillMaxSize().padding(top = Ui.top, start = 40.dp, end = 32.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         // Kategorier (SE och SCA först)
         Column(Modifier.width(210.dp).fillMaxHeight()) {
             Text("Kategorier", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
@@ -220,6 +223,33 @@ private fun ChannelGuide(ch: Channel) {
                     }
                 }
             }
+        }
+    }
+}
+
+
+/**
+ * Mobil: kategorierna som en rad att svepa i överst och kanallistan under (som i Viaplay- och Max-apparna).
+ * Tryck spelar kanalen, håll in väljer källa. Programguiden visas i spelaren.
+ */
+@Composable
+private fun PhoneLive(cats: List<se.aiptv.tv.data.Category>, channels: List<Channel>) {
+    Column(Modifier.fillMaxSize().padding(top = Ui.top)) {
+        val special = listOf("fav" to "★ Favoriter", "hist" to "Senast sedda", "all" to "Alla kanaler")
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(special) { (id, name) -> se.aiptv.tv.ui.components.Chip(name, LiveUi.cat == id, { LiveUi.cat = id }) }
+            items(cats, key = { it.id }) { c -> se.aiptv.tv.ui.components.Chip(c.name, LiveUi.cat == c.id, { LiveUi.cat = c.id }) }
+            item {
+                se.aiptv.tv.ui.components.Chip(if (Store.settings.liveSweOnly) "🌍 Alla länder" else "🇸🇪 Bara Sverige", false, {
+                    Store.edit { settings.liveSweOnly = !settings.liveSweOnly }
+                    if (LiveUi.cat !in listOf("fav", "hist", "all")) LiveUi.cat = "all"
+                })
+            }
+        }
+        Text("${channels.size} kanaler", Modifier.padding(start = Ui.edge, top = 6.dp, bottom = 2.dp), fontSize = 12.sp, color = C.Faint)
+        if (channels.isEmpty()) Placeholder(if (LiveUi.cat == "fav") "Inga favoriter ännu – håll in en kanal och tryck ★." else "Inga kanaler här.")
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+            items(channels, key = { it.key }) { ch -> ChannelRow(ch, onFocus = {}, compact = true) }
         }
     }
 }

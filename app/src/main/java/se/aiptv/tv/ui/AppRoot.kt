@@ -6,6 +6,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,19 +169,25 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
     // på samma ställe när man backar. Fokus flyttas tillbaka till rutan man tryckte på.
     LaunchedEffect(top == null) { if (top == null) { delay(120); FocusMemory.restore() } }
 
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    // Mobil: innehållet hålls innanför statusraden och systemets navigeringsfält (utom i spelaren, som tar hela skärmen).
+    val phone = Ui.phone
+    val insets = if (phone && top != Route.Player) Modifier.windowInsetsPadding(WindowInsets.systemBars) else Modifier
+    Box(Modifier.fillMaxSize().background(C.Bg).then(insets)) {
         CompositionLocalProvider(LocalFocusBlocked provides (top != null)) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (top == null || top is Route.Sources) 1f else 0f }) {
-                when (Nav.tab) {
-                    Tab.Home -> HomeScreen()
-                    Tab.Live -> LiveScreen()
-                    Tab.Movies -> GridScreen(kind = "vod")
-                    Tab.Series -> GridScreen(kind = "series")
-                    Tab.Sport -> SportScreen()
-                    Tab.Search -> SearchScreen()
-                    Tab.Settings -> SettingsScreen()
+                // Mobil: menyn ligger längst ner (som Netflix, Disney+ och HBO Max), så sidan slutar ovanför den.
+                Box(Modifier.fillMaxSize().padding(bottom = if (phone) PhoneNavHeight else 0.dp)) {
+                    when (Nav.tab) {
+                        Tab.Home -> HomeScreen()
+                        Tab.Live -> LiveScreen()
+                        Tab.Movies -> GridScreen(kind = "vod")
+                        Tab.Series -> GridScreen(kind = "series")
+                        Tab.Sport -> SportScreen()
+                        Tab.Search -> SearchScreen()
+                        Tab.Settings -> SettingsScreen()
+                    }
                 }
-                TopBar(rev)
+                if (phone) { PhoneTopBar(); PhoneBottomBar(Modifier.align(Alignment.BottomCenter)) } else TopBar(rev)
             }
         }
         when (top) {
@@ -214,6 +231,53 @@ fun TopBar(@Suppress("UNUSED_PARAMETER") rev: Int) {
             // Läs profilen här (inte inne i knappen) så att ikonen ritas om direkt när man byter profil.
             val v = Store.viewer
             ProfileButton(v.id, v.name, v.color, v.icon)
+        }
+    }
+}
+
+/** Höjden på mobilens meny längst ner. */
+val PhoneNavHeight = 62.dp
+
+/** Mobil: logga till vänster, sök, inställningar och profil till höger (som i Netflix-appen). */
+@Composable
+private fun PhoneTopBar() {
+    Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xE607080B), Color.Transparent)))
+        .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(C.Accent), contentAlignment = Alignment.Center) {
+            Text("AIP", color = C.AccentText, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text("AIP TV", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        Spacer(Modifier.weight(1f))
+        TabIcon(Nav.tab == Tab.Search, { Nav.tab = Tab.Search }) { c -> Icon(Icons.Filled.Search, "Sök", tint = if (Nav.tab == Tab.Search) C.Text else c, modifier = Modifier.size(22.dp)) }
+        TabIcon(Nav.tab == Tab.Settings, { Nav.tab = Tab.Settings }) { c -> Icon(Icons.Filled.Settings, "Inställningar", tint = if (Nav.tab == Tab.Settings) C.Text else c, modifier = Modifier.size(22.dp)) }
+        val v = Store.viewer
+        Focusable(onClick = { Nav.push(Route.Who) }, shape = CircleShape, border = false) { _ ->
+            Box(Modifier.padding(6.dp)) { ProfileAvatar(v.name, v.color, v.icon, 30.dp) }
+        }
+    }
+}
+
+/** Mobil: flikarna som ikoner med text längst ner, nåbara med tummen. */
+@Composable
+private fun PhoneBottomBar(modifier: Modifier = Modifier) {
+    val items = listOf(Tab.Home to Icons.Filled.Home, Tab.Live to Icons.Filled.LiveTv, Tab.Movies to Icons.Filled.Movie,
+        Tab.Series to Icons.Filled.VideoLibrary, Tab.Sport to Icons.Filled.SportsSoccer)
+    Column(modifier.fillMaxWidth().background(Color(0xF70B0D12))) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
+        Row(Modifier.fillMaxWidth().height(PhoneNavHeight - 1.dp), verticalAlignment = Alignment.CenterVertically) {
+            items.forEach { (t, icon) -> BottomItem(t.title, icon, Nav.tab == t, Modifier.weight(1f)) { Nav.tab = t; FocusMemory.tabLast = null } }
+        }
+    }
+}
+
+@Composable
+private fun BottomItem(text: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Focusable(onClick = onClick, modifier = modifier.fillMaxHeight(), shape = RoundedCornerShape(12.dp), scale = 1f, border = false) { _ ->
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, null, tint = if (selected) C.Text else C.Faint, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.height(3.dp))
+            Text(text, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) C.Text else C.Faint, maxLines = 1)
         }
     }
 }

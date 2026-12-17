@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -81,7 +83,7 @@ fun AddFollowScreen() {
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 40.dp, start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 40.dp, start = Ui.edge, end = Ui.edge, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Följ lag, serier och sporter", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
@@ -115,7 +117,7 @@ fun AddFollowScreen() {
             item { Spacer(Modifier.height(6.dp)); Text("Egen bevakning", style = MaterialTheme.typography.headlineMedium) }
             item {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvTextField(custom, { custom = it.take(40) }, "Programnamn eller ord, t.ex. Vasaloppet eller Champions League", Modifier.width(460.dp))
+                    TvTextField(custom, { custom = it.take(40) }, "Programnamn eller ord, t.ex. Vasaloppet eller Champions League", Modifier.widthIn(max = 460.dp).fillMaxWidth())
                     PillButton("Följ", {
                         val n = custom.trim()
                         if (n.length < 3) Toast.show("Skriv minst tre bokstäver")

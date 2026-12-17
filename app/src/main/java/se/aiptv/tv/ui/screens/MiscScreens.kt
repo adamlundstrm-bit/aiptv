@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -154,14 +155,14 @@ fun SearchScreen() {
         value = withContext(Dispatchers.Default) { Library.search(debounced) }
     }
     DisposableEffect(Unit) { TopBarDown.target = fr; onDispose { if (TopBarDown.target === fr) TopBarDown.target = null } }
-    Column(Modifier.fillMaxSize().padding(top = 92.dp)) {
-        TvTextField(SearchUi.q, { SearchUi.q = it }, "Sök kanal, film eller serie (letar i alla länder)", Modifier.padding(horizontal = 48.dp).widthIn(max = 600.dp), fr = fr)
+    Column(Modifier.fillMaxSize().padding(top = if (Ui.phone) 64.dp else 92.dp)) {
+        TvTextField(SearchUi.q, { SearchUi.q = it }, "Sök kanal, film eller serie (letar i alla länder)", Modifier.padding(horizontal = Ui.edge).widthIn(max = 600.dp), fr = fr)
         Spacer(Modifier.height(18.dp))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
         if (debounced.isNotBlank() && res.channels.isEmpty() && res.vods.isEmpty() && res.series.isEmpty()) item { Placeholder("Inga träffar på ”$debounced”.") }
         if (res.channels.isNotEmpty()) item {
             RowTitle("Kanaler (${res.channels.size})")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(res.channels, key = { it.key }) { ch ->
                     WideCard(ch.name, ch.logo, { Actions.playChannel(ch) }, width = 180.dp, imageFit = ContentScale.Fit, subtitle = Dedupe.badge(ch), onLongClick = { Nav.push(se.aiptv.tv.ui.Route.Sources(ch)) })
                 }
@@ -170,14 +171,14 @@ fun SearchScreen() {
         }
         if (res.vods.isNotEmpty()) item {
             RowTitle("Filmer (${res.vods.size})")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(res.vods, key = { it.id }) { v -> PosterCard(v.name, v.logo, { Nav.push(se.aiptv.tv.ui.Route.MovieDetail(v)) }, subtitle = v.year) }
             }
             Spacer(Modifier.height(16.dp))
         }
         if (res.series.isNotEmpty()) item {
             RowTitle("Serier (${res.series.size})")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(res.series, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(se.aiptv.tv.ui.Route.SeriesDetail(s)) }, subtitle = s.year) }
             }
         }
@@ -193,7 +194,9 @@ fun LoginScreen(first: Boolean) {
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("") }
-    var manual by remember { mutableStateOf(false) }
+    // Mobil: skriv in direkt (QR-koden är till för att skriva på mobilen när appen körs på TV:n).
+    val phone = Ui.phone
+    var manual by remember { mutableStateOf(phone) }
     val a0 = Store.account
     var server by remember { mutableStateOf(a0?.server ?: "") }
     var user by remember { mutableStateOf(a0?.user ?: "") }
@@ -234,15 +237,15 @@ fun LoginScreen(first: Boolean) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(manual) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
 
-    Box(Modifier.fillMaxSize().background(C.Bg), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(C.Bg).padding(horizontal = if (phone) 16.dp else 0.dp), contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(if (manual) 560.dp else 380.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.widthIn(max = if (manual) 560.dp else 380.dp).fillMaxWidth().heightIn(max = if (phone) 720.dp else 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.Accent), contentAlignment = Alignment.Center) {
                         Text("AIP", color = C.AccentText, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                     }
                     Spacer(Modifier.width(12.dp))
-                    Text(if (first) "Välkommen till AIP TV" else "Konto och nycklar", style = MaterialTheme.typography.headlineLarge)
+                    Text(if (first) "Välkommen till AIP TV" else "Konto och nycklar", style = if (phone) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge)
                 }
                 if (!manual) {
                     Text("1. Anslut mobilen till samma wifi som TV:n.\n2. Skanna QR-koden med mobilens kamera.\n3. Fyll i ditt IPTV-konto och tryck Skicka.",
@@ -265,7 +268,8 @@ fun LoginScreen(first: Boolean) {
                     TvTextField(pass, { pass = it }, if (a0 != null) "Lösenord (tomt = oförändrat)" else "Lösenord", password = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PillButton("Logga in", { scope.launch { submit(PhoneForm(server.trim(), user.trim(), pass, Store.settings.tmdbKey, Store.settings.sportsKey)) } }, primary = true)
-                        PillButton("Visa QR-kod", { manual = false })
+                        if (!phone) PillButton("Visa QR-kod", { manual = false })
+                        if (phone && !first) PillButton("Tillbaka", { Nav.pop() })
                     }
                 }
                 if (status.isNotBlank()) Text(status, color = if (status.startsWith("Klart")) C.Ok else C.Accent, fontWeight = FontWeight.SemiBold)
@@ -354,7 +358,7 @@ fun WhoScreen(onDone: () -> Unit) {
             Text(when { editId == "" -> "Ny profil"; editId != null -> "Ändra profil"; manage -> "Hantera profiler"; else -> "Vem tittar?" },
                 style = MaterialTheme.typography.displayLarge.copy(fontSize = 38.sp))
             when {
-                askPinFor != null -> Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                askPinFor != null -> Column(Modifier.widthIn(max = 320.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TvTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(6) }, "PIN-kod för att lämna barnprofilen", password = true, number = true, fr = fr)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PillButton("OK", {
@@ -371,7 +375,7 @@ fun WhoScreen(onDone: () -> Unit) {
                         Text(eName.ifBlank { " " }, fontWeight = FontWeight.SemiBold)
                         if (eKids) Text("Barn", fontSize = 12.sp, color = C.Muted)
                     }
-                    Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         TvTextField(eName, { eName = it.take(20) }, "Namn", fr = fr)
                         Text("Bild", fontSize = 12.sp, color = C.Muted)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
@@ -458,7 +462,7 @@ fun SourcesScreen(ch: Channel) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
     Box(Modifier.fillMaxSize().background(Color(0xCC04050A)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(640.dp).clip(RoundedCornerShape(24.dp)).background(C.Panel).padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.Panel).padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(64.dp, 40.dp)) { if (!ch.logo.isNullOrBlank()) AsyncImage(ch.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
                 Spacer(Modifier.width(14.dp))
@@ -530,13 +534,13 @@ fun SettingsScreen() {
     val firstFr = remember { FocusRequester() }
     DisposableEffect(Unit) { TopBarDown.target = firstFr; onDispose { if (TopBarDown.target === firstFr) TopBarDown.target = null } }
 
-    Column(Modifier.fillMaxSize().padding(top = 92.dp)) {
-        Column(Modifier.padding(start = 48.dp, end = 48.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = if (Ui.phone) 64.dp else 92.dp)) {
+        Column(Modifier.padding(start = Ui.edge, end = Ui.edge, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Inställningar", style = MaterialTheme.typography.headlineLarge)
             Group("Konto") {
                 val a = Store.account
                 Text(if (a != null) "${Xtream.base(a)} · ${a.user}" else "Inget konto", color = C.Muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                se.aiptv.tv.ui.components.ButtonRow {
                     PillButton("Logga in med mobilen (konto och nycklar)", { Nav.push(se.aiptv.tv.ui.Route.Login) }, primary = true, focusRequester = firstFr)
                     PillButton("Profiler", { Nav.push(se.aiptv.tv.ui.Route.Who) })
                 }
@@ -544,7 +548,7 @@ fun SettingsScreen() {
                 Text("TMDB-nyckel: " + keyState(s.tmdbKey, BuildConfig.TMDB_KEY) + "   ·   Sport-nyckel: " + keyState(s.sportsKey, BuildConfig.SPORTS_KEY), fontSize = 13.sp, color = C.Faint)
             }
         }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Ui.edge, end = Ui.edge, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Group("Undertexter") {
                 Choice("Undertexter som följer med strömmen", listOf("auto" to "Visa på mitt språk (som på TV:n)", "off" to "Av som standard"), s.subMode) { v -> Store.edit { settings.subMode = v } }
@@ -584,12 +588,12 @@ fun SettingsScreen() {
         }
         item {
             Group("Data och version") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                se.aiptv.tv.ui.components.ButtonRow {
                     PillButton("Hämta biblioteket på nytt", { scope.launch { Toast.show("Hämtar från leverantören…"); Library.loadAll(force = true); Toast.show("Biblioteket är uppdaterat") } })
                     PillButton("Sök i programguiden igen", { scope.launch { Sports.refreshBroadcasts(force = true) } })
                     PillButton("Rensa historik", { Store.edit { Store.d.hist.clear(); Store.d.resume.clear(); Store.d.watched.clear() }; Toast.show("Historiken är rensad") })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                se.aiptv.tv.ui.components.ButtonRow {
                     if (Updater.enabled) PillButton("Sök efter uppdatering", { scope.launch {
                         if (Updater.check(manual = true) == null) Toast.show("Du har senaste versionen")
                     } })

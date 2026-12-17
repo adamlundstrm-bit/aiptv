@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.components
 
+import se.aiptv.tv.ui.Ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,9 +23,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +60,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import coil.compose.AsyncImage
 import se.aiptv.tv.ui.C
 
@@ -94,6 +99,10 @@ fun Focusable(
     var focused by remember { mutableStateOf(false) }
     var longFired by remember { mutableStateOf(false) }
     val s by animateFloatAsState(if (focused) scale else 1f, label = "focusScale")
+    // Pekskärm och mus: tryck = OK, håll in = håll in OK. Inget händer på innehåll som ligger bakom en annan sida.
+    val tap by androidx.compose.runtime.rememberUpdatedState(onClick)
+    val longTap by androidx.compose.runtime.rememberUpdatedState(onLongClick)
+    val blockedNow by androidx.compose.runtime.rememberUpdatedState(blocked)
     Box(
         modifier
             .zIndex(if (focused) 1f else 0f)
@@ -125,6 +134,12 @@ fun Focusable(
                 } else false
             }
             .focusable()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { if (!blockedNow) { mark(); tap() } },
+                    onLongPress = { if (!blockedNow) { mark(); (longTap ?: tap)() } },
+                )
+            }
             .clip(shape)
             .background(if (focused) focusedBg else bg)
             .then(if (focused && border) Modifier.border(3.dp, Color.White, shape) else Modifier)
@@ -190,13 +205,16 @@ fun Tag(text: String, color: Color = C.Text.copy(alpha = 0.16f), textColor: Colo
 fun PosterCard(
     title: String, image: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 140.dp,
     subtitle: String? = null, progress: Float? = null, watched: Boolean = false, onLongClick: (() -> Unit)? = null, onFocus: (() -> Unit)? = null,
-    badge: String? = null, badgeColor: Color = Color(0xFFF5A524),
+    badge: String? = null, badgeColor: Color = Color(0xFFF5A524), fill: Boolean = false,
 ) {
     // Hela kortet (omslag + titel + år) rullas in i bild när det markeras – inte bara omslaget.
     val biv = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
-    Column(modifier.width(width).bringIntoViewRequester(biv)) {
-        Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = { scope.launch { delay(30); biv.bringIntoView() }; onFocus?.invoke() }, modifier = Modifier.width(width).height(width * 1.5f), shape = RoundedCornerShape(12.dp), bg = C.Panel2) {
+    // Mobil: lite mindre kort så att fler får plats. fill = kortet fyller sin ruta i ett rutnät.
+    val w = if (se.aiptv.tv.ui.LocalPhone.current) width * 0.8f else width
+    Column((if (fill) modifier.fillMaxWidth() else modifier.width(w)).bringIntoViewRequester(biv)) {
+        Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = { scope.launch { delay(30); biv.bringIntoView() }; onFocus?.invoke() },
+            modifier = if (fill) Modifier.fillMaxWidth().aspectRatio(2f / 3f) else Modifier.width(w).height(w * 1.5f), shape = RoundedCornerShape(12.dp), bg = C.Panel2) {
             Text(title, Modifier.align(Alignment.Center).padding(10.dp), color = C.Faint, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 4)
             if (!image.isNullOrBlank()) AsyncImage(model = posterUrl(image), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (progress != null) ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp))
@@ -223,14 +241,15 @@ fun WideCard(
 ) {
     val biv = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
-    Column(modifier.width(width).bringIntoViewRequester(biv)) {
-        Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = { scope.launch { delay(30); biv.bringIntoView() } }, modifier = Modifier.width(width).height(width * 9f / 16f), shape = RoundedCornerShape(12.dp)) {
+    val w = if (se.aiptv.tv.ui.LocalPhone.current) width * 0.8f else width
+    Column(modifier.width(w).bringIntoViewRequester(biv)) {
+        Focusable(onClick = onClick, onLongClick = onLongClick, onFocus = { scope.launch { delay(30); biv.bringIntoView() } }, modifier = Modifier.width(w).height(w * 9f / 16f), shape = RoundedCornerShape(12.dp)) {
             Box(Modifier.fillMaxSize().background(fallback))
             if (!image.isNullOrBlank()) AsyncImage(model = image, contentDescription = null, contentScale = imageFit,
                 modifier = Modifier.fillMaxSize().padding(if (imageFit == ContentScale.Fit) 22.dp else 0.dp))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)), startY = 60f)))
             Text(title, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = if (progress != null) 14.dp else 10.dp),
-                fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                fontWeight = FontWeight.Bold, fontSize = if (se.aiptv.tv.ui.LocalPhone.current) 13.sp else 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (badge != null) Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { Tag(badge, badgeColor) }
             if (progress != null) ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp), color = if (badge != null) badgeColor else C.Accent)
         }
@@ -250,7 +269,7 @@ fun ProgressBar(p: Float, modifier: Modifier = Modifier, color: Color = C.Accent
 
 @Composable
 fun RowTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.padding(start = 48.dp, bottom = 10.dp, top = 6.dp), style = MaterialTheme.typography.headlineMedium.copy(fontSize = 19.sp))
+    Text(text, modifier.padding(start = Ui.edge, bottom = if (Ui.phone) 8.dp else 10.dp, top = 6.dp), style = MaterialTheme.typography.headlineMedium.copy(fontSize = if (Ui.phone) 17.sp else 19.sp))
 }
 
 @Composable
@@ -285,3 +304,24 @@ fun initials(name: String): String = name.split(' ', '-').filter { it.isNotBlank
  */
 private val TMDB_SIZE = Regex("(image\\.tmdb\\.org/t/p/)(original|w\\d+|w\\d+_and_h\\d+_[a-z]+)/")
 fun posterUrl(url: String): String = TMDB_SIZE.replace(url) { it.groupValues[1] + "w342/" }
+
+
+/** Knapprad: på mobilen bryts knapparna till en ny rad när de inte får plats. TV:n är oförändrad. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ButtonRow(content: @Composable () -> Unit) {
+    if (se.aiptv.tv.ui.LocalPhone.current) androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+}
+
+/** Mobil: tillbaka-pil uppe till vänster på sidor som ligger ovanpå flikarna (film, serie). */
+@Composable
+fun PhoneBack(modifier: Modifier = Modifier) {
+    if (!se.aiptv.tv.ui.LocalPhone.current) return
+    Focusable(onClick = { se.aiptv.tv.ui.Nav.back() }, modifier = modifier.padding(8.dp), shape = CircleShape, scale = 1f, border = false, bg = Color(0x99141820)) { _ ->
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tillbaka", tint = C.Text, modifier = Modifier.size(22.dp))
+        }
+    }
+}

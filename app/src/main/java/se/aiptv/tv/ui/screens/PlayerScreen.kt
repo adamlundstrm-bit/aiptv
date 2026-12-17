@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import se.aiptv.tv.player.niceTrackName
 import androidx.compose.foundation.lazy.itemsIndexed
 import se.aiptv.tv.data.MetaRepo
@@ -15,6 +16,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import se.aiptv.tv.player.PlayRequest
 import android.view.KeyEvent as AKeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -133,6 +143,24 @@ fun PlayerScreen(pip: Boolean) {
     }
     DisposableEffect(Unit) { onDispose { Player.detach() } }
     if (pip || r == null) return
+    val phone = Ui.phone
+    // Mobil: spelaren vrids till liggande och tar hela skärmen (statusrad och navigeringsfält döljs).
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(phone) {
+        val act = view.context as? android.app.Activity
+        val ctl = act?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, view) }
+        if (phone && act != null && ctl != null) {
+            act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (phone && act != null && ctl != null) {
+                act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     // Guide för live: vad som går nu.
     val ch = r.channel
@@ -252,6 +280,26 @@ fun PlayerScreen(pip: Boolean) {
             }
         }
         .focusRequester(rootFr).focusable()
+        // Pekskärm: tryck visar/döljer kontrollerna, dubbeltryck till vänster/höger spolar 10 s (film och serie).
+        .pointerInput(r.live) {
+            detectTapGestures(
+                onTap = {
+                    lastKey = System.currentTimeMillis()
+                    if (panel != Panel.None) panel = Panel.None else overlay = !overlay
+                },
+                onDoubleTap = { off ->
+                    lastKey = System.currentTimeMillis()
+                    if (!r.live) Player.seek(if (off.x < size.width / 2) -10 else 10) else overlay = !overlay
+                },
+            )
+        }
+        // Live: svep uppåt/nedåt byter kanal, som att zappa med fjärrkontrollen.
+        .pointerInput(r.live) {
+            if (!r.live) return@pointerInput
+            var dy = 0f
+            detectVerticalDragGestures(onDragStart = { dy = 0f }, onVerticalDrag = { _, d -> dy += d },
+                onDragEnd = { if (kotlin.math.abs(dy) > 120f) zap(if (dy < 0) 1 else -1) })
+        }
     ) {
         // Meddelanden mitt på bilden
         if (Player.msg != Msg.None) Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(16.dp)).background(Color(0xE0000000)).padding(horizontal = 26.dp, vertical = 18.dp),
@@ -299,6 +347,8 @@ fun PlayerScreen(pip: Boolean) {
         if (overlay) {
             if (r.live) LiveOverlay(r, ch, epg, curProg, now, stripFr, onPanel = { panel = it })
             else VodOverlay(r, progressFr, tabsOpen, setTabs = { tabsOpen = it })
+            if (phone) PhoneControls(r, onTouch = { lastKey = System.currentTimeMillis() }, openTabs = { tabsOpen = true },
+                openSubs = { panel = Panel.Subs })
         }
 
         if (panel != Panel.None) {
@@ -544,7 +594,7 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
             }
         }
         // Nederkant: titel, avsnitt, tidslinje
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 48.dp, end = 48.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Ui.edge, end = Ui.edge, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val parts = r.sub.split(" · ", limit = 2)
@@ -570,15 +620,22 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
                         else -> false
                     }
                 }.focusable()
+                // Pekskärm/mus: tryck eller dra på tidslinjen för att hoppa dit.
+                .pointerInput(Unit) { detectTapGestures { off -> Player.seekTo((off.x / size.width).coerceIn(0f, 1f)) } }
+                .pointerInput(Unit) {
+                    var x = 0f
+                    detectHorizontalDragGestures(onDragStart = { x = it.x }, onHorizontalDrag = { _, d -> x += d },
+                        onDragEnd = { Player.seekTo((x / size.width).coerceIn(0f, 1f)) })
+                }
                 .clip(RoundedCornerShape(10.dp)).background(if (progFocused) Color(0x24FFFFFF) else Color.Transparent)
-                .padding(horizontal = 8.dp, vertical = 6.dp)) {
+                .padding(horizontal = 8.dp, vertical = if (Ui.phone) 14.dp else 6.dp)) {
                 SeekTrack(if (len > 0) t.toFloat() / len else 0f, Modifier.fillMaxWidth())
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PIcon(if (Player.paused) PIcons.play else PIcons.pause, C.Muted, 16)
                 Text("  " + Player.fmt(t), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Text.copy(alpha = 0.85f))
                 Spacer(Modifier.weight(1f))
-                Text(if (progFocused) "OK pausar · ◀ ▶ spolar · ▲ undertexter och ljud" else "", fontSize = 12.sp, color = C.Faint)
+                Text(if (progFocused && !Ui.phone) "OK pausar · ◀ ▶ spolar · ▲ undertexter och ljud" else "", fontSize = 12.sp, color = C.Faint)
                 Spacer(Modifier.weight(1f))
                 Text(if (len > 0) "−" + Player.fmt(len - t) else "", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Text.copy(alpha = 0.85f))
             }
@@ -613,7 +670,7 @@ private fun LiveOverlay(r: PlayRequest, ch: Channel?, epg: List<EpgItem>, curPro
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Nu/sen
-            Row(Modifier.padding(start = 48.dp, end = 48.dp).widthIn(max = 760.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(Modifier.padding(start = Ui.edge, end = Ui.edge).widthIn(max = 760.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Box(Modifier.size(96.dp, 64.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x26FFFFFF)).padding(8.dp), contentAlignment = Alignment.Center) {
                     if (!ch?.logo.isNullOrBlank()) AsyncImage(ch?.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                     else Text((ch?.name ?: r.title).take(4), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
@@ -631,15 +688,15 @@ private fun LiveOverlay(r: PlayRequest, ch: Channel?, epg: List<EpgItem>, curPro
                 }
             }
             // Knappar
-            Row(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(start = Ui.edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (ch != null && ch.archive && curProg != null && !r.timeshift) PillButton("Från början", { Actions.playFromStart(ch, curProg) }, primary = true, leading = { PIcon(PIcons.restart, Color(0xFF0A0B0F), 18) })
                 if (r.favKey.isNotEmpty()) PillButton(if (Actions.isFav(r.favType, r.favKey)) "Favorit" else "Lägg till favorit",
                     { Toast.show(if (Actions.toggleFav(r.favType, r.favKey)) "Tillagd i favoriter" else "Borttagen från favoriter") }, leading = { PIcon(PIcons.star, C.Text, 18) })
                 PillButton(if (SleepTimer.endsAt > 0) "Sovtimer · ${((SleepTimer.endsAt - now) / 60_000) + 1} min" else "Sovtimer", { onPanel(Panel.Sleep) }, leading = { PIcon(PIcons.moon, C.Text, 18) })
             }
             // Kanalremsa
-            Text(se.aiptv.tv.player.Zap.title, Modifier.padding(start = 48.dp, top = 4.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = C.Text.copy(alpha = 0.8f))
-            LazyRow(state = st, contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(se.aiptv.tv.player.Zap.title, Modifier.padding(start = Ui.edge, top = 4.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = C.Text.copy(alpha = 0.8f))
+            LazyRow(state = st, contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(list, key = { it.key }) { c -> StripCard(c, c.key == ch?.key, if (c.key == ch?.key) stripFr else null) }
             }
         }
@@ -663,5 +720,27 @@ private fun StripCard(c: Channel, current: Boolean, fr: FocusRequester?) {
         }
         Text(c.name, fontSize = 12.sp, color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(now ?: " ", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+
+/** Mobil: tillbaka uppe till vänster, ljud och text uppe till höger, och stora knappar i mitten för spola och paus. */
+@Composable
+private fun PhoneControls(r: PlayRequest, onTouch: () -> Unit, openTabs: () -> Unit, openSubs: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.TopStart).padding(16.dp)) {
+            RoundIconBtn(Icons.AutoMirrored.Filled.ArrowBack) { Player.stop(); Nav.pop() }
+        }
+        // Live har redan sina knappar uppe till höger.
+        if (!r.live) Box(Modifier.align(Alignment.TopEnd).padding(16.dp)) {
+            RoundIconBtn(Icons.Filled.Subtitles) { onTouch(); openTabs() }
+        }
+        if (!r.live) Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIconBtn(Icons.Filled.Replay10) { onTouch(); Player.seek(-10) }
+            Focusable(onClick = { onTouch(); Player.togglePause() }, shape = CircleShape, scale = 1f, border = false, bg = Color(0x99141820)) { _ ->
+                Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { PIcon(if (Player.paused) PIcons.play else PIcons.pause, C.Text, 34) }
+            }
+            RoundIconBtn(Icons.Filled.Forward10) { onTouch(); Player.seek(10) }
+        }
     }
 }
