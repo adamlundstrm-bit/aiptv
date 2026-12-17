@@ -1,5 +1,7 @@
 package se.aiptv.tv.ui.screens
 
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.launch
 import se.aiptv.tv.ui.components.formatVotes
 import se.aiptv.tv.ui.TopBarDown
 import androidx.compose.runtime.DisposableEffect
@@ -90,7 +92,9 @@ fun HomeScreen() {
     }
 
     // Toppkortet: roterar mellan det du håller på med och det som är populärt på streamingtjänsterna.
-    val heroes = remember(vod, series, Discover.rows, d.resume.size, Store.viewer.id) { buildHeroes(vod, d) }
+    val heroes = remember(vod, series, Discover.rows, Discover.trending, d.resume.size, Store.viewer.id) { buildHeroes(vod, d) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val newVodList = remember(vod, Store.viewer.id) { Library.preferredVod(30) }
     val newSeriesList = remember(series, Store.viewer.id) { Library.preferredSeries(30) }
     val uhdList = remember(vod, Store.viewer.id) { vod?.uhd?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
@@ -104,8 +108,9 @@ fun HomeScreen() {
     LaunchedEffect(Unit) { delay(150); try { playFr.requestFocus() } catch (_: Exception) {} }
     LaunchedEffect(vod, series) { if (Discover.rows.isEmpty() && (vod != null || series != null)) Discover.load() }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-        item { HeroCarousel(heroes, playFr) }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
+        // Står man i toppkortet rullar sidan alltid hela vägen upp, så att hela kortet syns.
+        item { HeroCarousel(heroes, playFr, onFocus = { scope.launch { listState.animateScrollToItem(0) } }) }
 
         // Sport just nu: pågående sändningar på (svenska) sportkanaler – dina lag först.
         val nowMs = System.currentTimeMillis()
@@ -128,7 +133,7 @@ fun HomeScreen() {
             RowTitle("Fortsätt titta")
             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 items(resumes, key = { it.key }) { (k, r) ->
-                    WideCard(r.title, r.image.ifBlank { null }, onClick = {
+                    WideCard(MetaRepo.cleanTitle(r.title).ifBlank { r.title }, r.image.ifBlank { null }, onClick = {
                         val (type, id) = r.ref.split(":").let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
                         when {
                             k.startsWith("m") -> vod?.byId?.get(k.drop(1).toIntOrNull() ?: -1)?.let { Nav.push(Route.MovieDetail(it)) }
@@ -269,37 +274,46 @@ fun whenText(t: Long): String {
 // Toppkortet (roterar) och sportkort.
 // ---------------------------------------------------------------------------------------------
 class HeroItem(val title: String, val year: String, val overview: String, val backdrop: String?, val label: String,
-               val vod: Vod?, val series: Series?, val tmdbId: String?)
+               val vod: Vod?, val series: Series?, val tmdbId: String?, val resumed: Boolean = false)
 
-/** Det du senast påbörjade först, sedan de populäraste titlarna från varje streamingtjänst, annars bästa filmerna. */
+/** Först det du håller på med (filmer och serier), sedan det som trendar just nu och finns i ditt bibliotek. */
 private fun buildHeroes(vod: VodLib?, d: se.aiptv.tv.data.ViewerData): List<HeroItem> {
     val out = ArrayList<HeroItem>()
-    d.resume.entries.filter { it.key.startsWith("m") }.maxByOrNull { it.value.at }?.let { e ->
-        vod?.byId?.get(e.key.drop(1).toIntOrNull() ?: -1)?.let { v -> out += HeroItem(MetaRepo.cleanTitle(v.name), v.year, "", null, "FORTSÄTT TITTA", v, null, v.tmdb) }
-    }
-    val rows = Discover.rows
-    for (i in 0 until 3) for ((p, list) in rows) {
-        list.filter { !it.backdrop.isNullOrBlank() }.getOrNull(i)?.let { it ->
-            if (out.none { o -> (o.vod != null && o.vod.id == it.vod?.id) || (o.series != null && o.series.id == it.series?.id) })
-                out += HeroItem(it.title, it.year, it.overview, it.backdrop, "POPULÄRT PÅ ${p.name.uppercase()}", it.vod, it.series, it.tmdbId.toString())
+    val ser = Library.series
+    for ((k, r) in d.resume.entries.sortedByDescending { it.value.at }) {
+        if (out.size >= 3) break
+        if (k.startsWith("m")) vod?.byId?.get(k.drop(1).toIntOrNull() ?: -1)?.let { v ->
+            if (out.none { it.vod?.id == v.id }) out += HeroItem(MetaRepo.cleanTitle(v.name), v.year, "", null, "FORTSÄTT TITTA", v, null, v.tmdb, resumed = true)
+        } else if (r.ref.startsWith("series:")) ser?.byId?.get(r.ref.substringAfter(':').toIntOrNull() ?: -1)?.let { sr ->
+            if (out.none { it.series?.id == sr.id }) out += HeroItem(MetaRepo.cleanTitle(sr.name), sr.year, "", null, "FORTSÄTT TITTA", null, sr, sr.tmdb, resumed = true)
         }
+    }
+    val trend = Discover.trending.ifEmpty { Discover.rows.flatMap { it.second }.sortedByDescending { it.popularity } }
+    for (t in trend) {
+        if (out.size >= 10) break
+        if (t.backdrop.isNullOrBlank()) continue
+        if (out.any { (it.vod != null && it.vod.id == t.vod?.id) || (it.series != null && it.series.id == t.series?.id) }) continue
+        out += HeroItem(t.title, t.year, t.overview, t.backdrop, if (Discover.trending.isNotEmpty()) "TRENDAR JUST NU" else "POPULÄRT PÅ ${t.provider.name.uppercase()}",
+            t.vod, t.series, t.tmdbId.toString())
     }
     if (out.size < 3) Library.preferredVod(40).filter { !it.logo.isNullOrBlank() }.sortedByDescending { it.rating }.take(5 - out.size).forEach { v ->
         out += HeroItem(MetaRepo.cleanTitle(v.name), v.year, "", null, "FILM", v, null, v.tmdb)
     }
-    return out.take(8)
+    return out
 }
 
 @Composable
-private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester) {
+private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus: () -> Unit) {
     val ctx = LocalContext.current
     var idx by remember(items.size) { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
     // Byter titel var tionde sekund – men inte medan man står på knapparna.
-    LaunchedEffect(items.size, paused) {
+    var manualAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(items.size, paused, manualAt) {
         if (items.size < 2 || paused) return@LaunchedEffect
         while (true) { delay(10_000); idx = (idx + 1) % items.size }
     }
+    fun go(delta: Int) { if (items.isNotEmpty()) { idx = ((idx + delta) % items.size + items.size) % items.size; manualAt = System.currentTimeMillis() } }
     val h = items.getOrNull(idx)
     var meta by remember(h) { mutableStateOf<Meta?>(null) }
     LaunchedEffect(h) { h?.let { meta = MetaRepo.get(if (it.series != null) "tv" else "movie", it.title, it.year, it.tmdbId) } }
@@ -323,7 +337,7 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester) {
             }
             // "Ner" från menyraden går till toppkortets knapp (bara när knappen finns på skärmen).
             DisposableEffect(playFr) { TopBarDown.target = playFr; onDispose { if (TopBarDown.target === playFr) TopBarDown.target = null } }
-            Row(Modifier.onFocusChanged { paused = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.onFocusChanged { paused = it.hasFocus; if (it.hasFocus) onFocus() }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val v = h.vod
                 if (v != null) {
                     val r = Store.d.resume["m${v.id}"]
@@ -331,7 +345,7 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester) {
                         leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
                     PillButton("Mer info", { Nav.push(Route.MovieDetail(v)) })
                 } else h.series?.let { sr ->
-                    PillButton("Visa serien", { Nav.push(Route.SeriesDetail(sr)) }, primary = true, focusRequester = playFr,
+                    PillButton(if (h.resumed) "Fortsätt" else "Visa serien", { Nav.push(Route.SeriesDetail(sr)) }, primary = true, focusRequester = playFr,
                         leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
                 }
                 meta?.trailer?.let { key ->
@@ -343,11 +357,15 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester) {
                 }
             }
         }
-        // Prickar som visar var i rotationen man är.
-        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Bläddra själv med ‹ och ›, plus prickar som visar var man är.
+        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 22.dp)
+            .onFocusChanged { if (it.hasFocus) { paused = true; onFocus() } else paused = false },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("‹", { go(-1) })
             items.indices.forEach { i ->
                 Box(Modifier.size(if (i == idx) 22.dp else 8.dp, 8.dp).clip(RoundedCornerShape(4.dp)).background(if (i == idx) C.Text else Color(0x55FFFFFF)))
             }
+            PillButton("›", { go(1) })
         }
     }
 }

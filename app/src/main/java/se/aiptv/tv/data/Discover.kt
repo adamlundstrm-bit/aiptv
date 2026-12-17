@@ -37,6 +37,9 @@ object Discover {
     var rows by mutableStateOf<List<Pair<Provider, List<DiscoverItem>>>>(emptyList()); private set
     /** IMDb:s topplista genom tiderna (via TMDB:s bäst betygsatta), bara filmer du har. */
     var top by mutableStateOf<List<DiscoverItem>>(emptyList()); private set
+    /** Det som trendar just nu (TMDB, veckans trender) – bara det som finns i ditt bibliotek. */
+    var trending by mutableStateOf<List<DiscoverItem>>(emptyList()); private set
+    private val TREND = Provider("", "Trendar", 0xFFF5A524)
     /** Vad som hände senast – visas under Inställningar så att det går att felsöka. */
     var status by mutableStateOf("inte hämtat än"); private set
     private val TOP = Provider("", "IMDb", 0xFFF5C518)
@@ -89,6 +92,19 @@ object Discover {
                 matchAll(j, "movie", TOP, topFound)
             }
             top = topFound.distinctBy { it.vod?.id }.take(60)
+            // Trendar just nu: filmer och serier blandat, i trendordning.
+            val trendFound = ArrayList<DiscoverItem>()
+            for (page in 1..4) {
+                val j = try { fetchPath("trend_$page", "/trending/all/week", "&page=$page", 6 * 3_600_000L) } catch (e: Exception) { errors++; lastErr = e.message ?: ""; null } ?: continue
+                val arr = j.optJSONArray("results") ?: continue
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val kind = when (o.optString("media_type")) { "movie" -> "movie"; "tv" -> "tv"; else -> continue }
+                    matchAll(JSONObject().put("results", org.json.JSONArray().put(o)), kind, TREND, trendFound)
+                }
+            }
+            trending = trendFound.distinctBy { (it.vod?.id ?: 0).toString() + "/" + (it.series?.id ?: 0) }.take(20)
+            stats += "trendar ${trending.size}"
             stats += "IMDb-topplistan ${top.size}"
             providers.map { p ->
                 val found = ArrayList<DiscoverItem>()
@@ -111,9 +127,9 @@ object Discover {
         top = top.toList()
     }
 
-    private suspend fun fetchPath(name: String, path: String, extra: String): JSONObject? = withContext(Dispatchers.IO) {
+    private suspend fun fetchPath(name: String, path: String, extra: String, maxAge: Long = 3 * 86_400_000L): JSONObject? = withContext(Dispatchers.IO) {
         val f = File(dir, "$name.json")
-        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 3 * 86_400_000L) {
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < maxAge) {
             try { return@withContext JSONObject(f.readText()) } catch (_: Exception) {}
         }
         try { val j = MetaRepo.tmdb(path, extra); f.writeText(j.toString()); j }
