@@ -158,14 +158,15 @@ object Xtream {
     private fun year(m: Map<String, String>, name: String) =
         (m["year"] ?: m["releaseDate"] ?: m["release_date"] ?: YEAR.find(name)?.value ?: "").take(4)
 
-    suspend fun categories(a: Account, type: String, force: Boolean): List<Category> = withContext(Dispatchers.IO) {
-        val action = when (type) { "live" -> "get_live_categories"; "vod" -> "get_vod_categories"; else -> "get_series_categories" }
-        val f = Net.cached("${a.id}_${type}_cats", api(a, action), MAX_AGE, force)
+    private fun catAction(type: String) = when (type) { "live" -> "get_live_categories"; "vod" -> "get_vod_categories"; else -> "get_series_categories" }
+
+    suspend fun categories(a: Account, type: String, force: Boolean, stale: Boolean = false): List<Category> = withContext(Dispatchers.IO) {
+        val f = Net.cached("${a.id}_${type}_cats", api(a, catAction(type)), MAX_AGE, force, stale)
         readList(f) { m, _ -> m["category_id"]?.let { Category(it, m["category_name"] ?: "?") } }.distinctBy { it.id }
     }
 
-    suspend fun live(a: Account, force: Boolean): List<LiveStream> = withContext(Dispatchers.IO) {
-        val f = Net.cached("${a.id}_live_items", api(a, "get_live_streams"), MAX_AGE, force)
+    suspend fun live(a: Account, force: Boolean, stale: Boolean = false): List<LiveStream> = withContext(Dispatchers.IO) {
+        val f = Net.cached("${a.id}_live_items", api(a, "get_live_streams"), MAX_AGE, force, stale)
         Snap.read(f) { i -> LiveStream(i.readInt(), i.readUTF(), i.str(), i.list(), i.readInt(), i.str(), i.readBoolean(), i.readInt()) }?.let { return@withContext it }
         readList(f) { m, ids ->
             val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
@@ -174,8 +175,8 @@ object Xtream {
         }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeInt(x.num); o.str(x.epgId); o.writeBoolean(x.archive); o.writeInt(x.archiveDays) } }
     }
 
-    suspend fun vod(a: Account, force: Boolean): List<Vod> = withContext(Dispatchers.IO) {
-        val f = Net.cached("${a.id}_vod_items", api(a, "get_vod_streams"), MAX_AGE, force)
+    suspend fun vod(a: Account, force: Boolean, stale: Boolean = false): List<Vod> = withContext(Dispatchers.IO) {
+        val f = Net.cached("${a.id}_vod_items", api(a, "get_vod_streams"), MAX_AGE, force, stale)
         Snap.read(f) { i -> Vod(i.readInt(), i.readUTF(), i.str(), i.list(), i.readLong(), i.readFloat(), i.readUTF(), i.readUTF(), i.str()) }?.let { return@withContext it }
         readList(f) { m, ids ->
             val id = m["stream_id"]?.toIntOrNull() ?: return@readList null
@@ -185,8 +186,8 @@ object Xtream {
         }.distinctBy { it.id }.also { l -> Snap.write(f, l) { o, x -> o.writeInt(x.id); o.writeUTF(x.name.take(2000)); o.str(x.logo); o.list(x.cats); o.writeLong(x.added); o.writeFloat(x.rating); o.writeUTF(x.ext); o.writeUTF(x.year); o.str(x.tmdb) } }
     }
 
-    suspend fun series(a: Account, force: Boolean): List<Series> = withContext(Dispatchers.IO) {
-        val f = Net.cached("${a.id}_series_items", api(a, "get_series"), MAX_AGE, force)
+    suspend fun series(a: Account, force: Boolean, stale: Boolean = false): List<Series> = withContext(Dispatchers.IO) {
+        val f = Net.cached("${a.id}_series_items", api(a, "get_series"), MAX_AGE, force, stale)
         Snap.read(f) { i -> Series(i.readInt(), i.readUTF(), i.str(), i.list(), i.readLong(), i.readFloat(), i.readUTF(), i.str()) }?.let { return@withContext it }
         readList(f) { m, ids ->
             val id = m["series_id"]?.toIntOrNull() ?: return@readList null
@@ -233,6 +234,21 @@ object Xtream {
     fun xmltvUrl(a: Account) = "${base(a)}/xmltv.php?username=${enc(a.user)}&password=${enc(a.pass)}"
 
     const val MAX_AGE = 7L * 24 * 3600 // biblioteket hämtas om högst en gång i veckan (skonsamt mot leverantören)
+
+    private fun lists(a: Account) = listOf("live", "vod", "series").map { "${a.id}_${it}_cats" to api(a, catAction(it)) } +
+        listOf("${a.id}_live_items" to api(a, "get_live_streams"), "${a.id}_vod_items" to api(a, "get_vod_streams"), "${a.id}_series_items" to api(a, "get_series"))
+
+    /**
+     * Hämtar de listor som är äldre än en vecka från leverantören, i bakgrunden. Returnerar true om något
+     * hämtades (då läses biblioteket om från disk). Startsidan väntar aldrig på detta.
+     */
+    suspend fun refreshStale(a: Account): Boolean = withContext(Dispatchers.IO) {
+        var any = false
+        for ((key, url) in lists(a)) if (Net.isStale(key, MAX_AGE)) {
+            try { Net.cached(key, url, MAX_AGE, force = false); any = true } catch (e: Exception) { Log.e(e) }
+        }
+        any
+    }
 }
 
 

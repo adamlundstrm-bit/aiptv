@@ -153,6 +153,8 @@ object Imdb {
     }
 
     private suspend fun build() {
+        // Färdig fil från GitHub (byggs varje natt) – annars räknar TV:n fram den själv som förut.
+        if (DataFeed.imdb(file)) { data = load(); return }
         val gz = File(Net.cacheDir, "imdb_ratings.tsv.gz")
         Net.download(URL, gz)
         var arr = LongArray(1_600_000)

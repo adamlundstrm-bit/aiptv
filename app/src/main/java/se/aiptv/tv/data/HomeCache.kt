@@ -98,7 +98,8 @@ object HomeCache {
     }
 
     /** Sparar vad Hem visar just nu (anropas när biblioteket och topplistorna är klara). */
-    suspend fun save() = withContext(Dispatchers.Default) {
+    private val saveLock = kotlinx.coroutines.sync.Mutex()
+    suspend fun save() = saveLock.withLock { withContext(Dispatchers.Default) {
         val a = Store.account ?: return@withContext
         if (Library.vod == null && Library.series == null) return@withContext
         try {
@@ -117,5 +118,5 @@ object HomeCache {
                 .put("hero", heroHint ?: "")
             withContext(Dispatchers.IO) { val f = file(a); val tmp = File(f.path + ".tmp"); tmp.writeText(j.toString()); f.delete(); tmp.renameTo(f) }
         } catch (e: Exception) { Log.e(e) }
-    }
+    } }
 }

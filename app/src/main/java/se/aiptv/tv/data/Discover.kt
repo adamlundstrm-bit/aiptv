@@ -62,6 +62,7 @@ object Discover {
         val vod = Library.vod; val ser = Library.series
         if (vod == null && ser == null) { status = "biblioteket är inte inläst än"; return@withLock }
         status = "hämtar…"
+        DataFeed.tmdb(dir)
         val stats = ArrayList<String>()
         var errors = 0; var lastErr = ""
         rows = withContext(Dispatchers.Default) {

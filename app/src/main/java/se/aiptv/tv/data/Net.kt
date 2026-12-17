@@ -94,11 +94,12 @@ object Net {
     /**
      * Cachad hämtning av stora listor: används i [maxAgeSec] sekunder, och vid fel används gammal fil hellre än ingen.
      */
-    suspend fun cached(key: String, url: String, maxAgeSec: Long, force: Boolean): File = withContext(Dispatchers.IO) {
+    suspend fun cached(key: String, url: String, maxAgeSec: Long, force: Boolean, staleOk: Boolean = false): File = withContext(Dispatchers.IO) {
         val safe = key.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val f = File(cacheDir, "$safe.json")
         val age = if (f.exists()) (System.currentTimeMillis() - f.lastModified()) / 1000 else Long.MAX_VALUE
-        if (f.exists() && !force && age < maxAgeSec) return@withContext f
+        // staleOk: en gammal fil duger just nu (den hämtas om i bakgrunden i stället för att starten får vänta).
+        if (f.exists() && !force && (staleOk || age < maxAgeSec)) return@withContext f
         try {
             val tmp = File(cacheDir, "$safe.dl")
             download(url, tmp)
@@ -111,6 +112,12 @@ object Net {
         } catch (e: Exception) {
             if (f.exists()) f else throw e
         }
+    }
+
+    /** Saknas filen, eller är den äldre än [maxAgeSec]? */
+    fun isStale(key: String, maxAgeSec: Long): Boolean {
+        val f = File(cacheDir, key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json")
+        return !f.exists() || (System.currentTimeMillis() - f.lastModified()) / 1000 >= maxAgeSec
     }
 
     fun clearCache() { cacheDir.listFiles()?.forEach { it.delete() } }

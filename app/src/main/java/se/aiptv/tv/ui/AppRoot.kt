@@ -99,8 +99,13 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
         launch { Imdb.loadQuick() }
         // Låt Hem ritas klart först (ett par bildrutor) innan det tunga biblioteket läses – då får startsidan hela TV:ns kraft.
         if (se.aiptv.tv.data.HomeCache.vod != null) { androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { } }
-        Library.loadAll()
-        try { Xtream.accountInfo(account) } catch (_: Exception) {}
+        // Biblioteket läses från TV:n även om det är mer än en vecka gammalt – starten väntar aldrig på leverantören.
+        Library.loadAll(quick = true)
+        // Spara startsidan direkt, så att nästa start alltid kan visa Hem omedelbart (även om appen stängs snabbt).
+        launch { se.aiptv.tv.data.HomeCache.save() }
+        launch { try { Xtream.accountInfo(account) } catch (_: Exception) {} }
+        // Veckans nya lista från leverantören hämtas i bakgrunden och byts in när den är klar.
+        launch { delay(5_000); if (Xtream.refreshStale(account)) { Library.loadAll(quick = true); se.aiptv.tv.data.HomeCache.save() } }
         launch { delay(15_000); Imdb.ensure() }   // efter biblioteket, så att TV:n inte gör allt på en gång
         launch { Sports.refreshBroadcasts() }
         launch { se.aiptv.tv.data.Discover.load(); delay(20_000); se.aiptv.tv.data.HomeCache.save() }
