@@ -57,6 +57,7 @@ fun AddFollowScreen() {
     var teams by remember { mutableStateOf<List<StandingRow>>(emptyList()) }
     var info by remember { mutableStateOf("") }
     var leagueRef by remember { mutableStateOf<Sports.LeagueRef?>(null) }
+    var custom by remember { mutableStateOf("") }
     val following = Store.d.follows.map { it.name }.toSet()
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
@@ -83,7 +84,7 @@ fun AddFollowScreen() {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 40.dp, start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Följ lag och serier", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+                    Text("Följ lag, serier och sporter", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
                     PillButton("Klar", { Nav.pop() }, primary = true, focusRequester = fr)
                 }
                 Text("Appen letar upp matcher och lopp i programguiden och visar dem på startsidan och under Sport.", color = C.Muted, fontSize = 14.sp)
@@ -97,6 +98,31 @@ fun AddFollowScreen() {
                     }
                 }
                 Text("Formel 1 får kalender och förarställning. Övriga hittas i programguiden.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            item { Spacer(Modifier.height(6.dp)); Text("Vintersport", style = MaterialTheme.typography.headlineMedium) }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        val n = "All vintersport"
+                        Chip((if (n in following) "✓ " else "") + n, n in following, { add(Follow("kw:$n", "keyword", n, Sports.allWinterKeywords, "winter")) })
+                    }
+                    items(Sports.winterPresets) { (name, kws) ->
+                        Chip((if (name in following) "✓ " else "") + name, name in following, { add(Follow("kw:$name", "keyword", name, kws, "winter")) })
+                    }
+                }
+                Text("Hittas i programguiden, t.ex. Världscupen i längdskidor, Vinterstudion och Tour de Ski.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            item { Spacer(Modifier.height(6.dp)); Text("Egen bevakning", style = MaterialTheme.typography.headlineMedium) }
+            item {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvTextField(custom, { custom = it.take(40) }, "Programnamn eller ord, t.ex. Vasaloppet eller Champions League", Modifier.width(460.dp))
+                    PillButton("Följ", {
+                        val n = custom.trim()
+                        if (n.length < 3) Toast.show("Skriv minst tre bokstäver")
+                        else { add(Follow("kw:$n", "keyword", n, listOf(n), "other")); custom = "" }
+                    }, primary = true)
+                }
+                Text("Appen letar efter ordet i alla programtitlar i guiden. Flera ord? Lägg till en bevakning per ord.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
             item { Spacer(Modifier.height(6.dp)); Text("Lag – hockey", style = MaterialTheme.typography.headlineMedium) }
             if (!Sports.hasKey) item {

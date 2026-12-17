@@ -1,5 +1,9 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.TopBarDown
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,21 +62,25 @@ fun SportScreen() {
     val follows = Store.d.follows.toList()
     val spoiler = Store.settings.spoilerFree
     val scope = rememberCoroutineScope()
+    // "Ner" från menyraden går alltid till Följ-knappen (rubriken ligger utanför listan så att den alltid finns).
+    val addFr = remember { FocusRequester() }
+    DisposableEffect(Unit) { TopBarDown.target = addFr; onDispose { if (TopBarDown.target === addFr) TopBarDown.target = null } }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 74.dp, start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        item {
+    Column(Modifier.fillMaxSize().padding(top = 92.dp)) {
+        Column(Modifier.padding(start = 48.dp, end = 48.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Sport", style = MaterialTheme.typography.headlineLarge)
                 Spacer(Modifier.weight(1f))
-                PillButton("+ Följ lag eller serie", { Nav.push(Route.AddFollow) }, primary = follows.isEmpty())
+                PillButton("+ Följ lag, serie eller sport", { Nav.push(Route.AddFollow) }, primary = follows.isEmpty(), focusRequester = addFr)
                 PillButton(if (spoiler) "Spoilerfritt: på" else "Spoilerfritt: av", { Store.edit { settings.spoilerFree = !settings.spoilerFree } })
                 PillButton("Sök i guiden", { scope.launch { Sports.refreshBroadcasts(force = true); Toast.show("Programguiden är genomsökt") } })
             }
             if (Sports.epgStatus.isNotBlank()) Text(Sports.epgStatus, color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             if (spoiler) Text("Spoilerfritt läge: resultat, tabeller och ställningar är dolda.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         if (follows.isEmpty()) item {
-            Placeholder("Du följer inget ännu. Välj till exempel Luleå Hockey, Formel 1 eller MotoGP – appen letar upp sändningarna i programguiden åt dig.")
+            Placeholder("Du följer inget ännu. Välj till exempel Luleå Hockey, Formel 1, längdskidor eller Vinterstudion – appen letar upp sändningarna i programguiden åt dig.")
         }
         items(follows, key = { it.id }) { f ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.Panel).padding(22.dp)) {
@@ -84,7 +92,7 @@ fun SportScreen() {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(f.name, style = MaterialTheme.typography.headlineMedium)
-                        Text(when (f.kind) { "team" -> f.leagueName; "f1" -> "Formel 1 · kalender och ställning"; else -> "Sändningar i programguiden" }, color = C.Muted, fontSize = 13.sp)
+                        Text(when (f.kind) { "team" -> f.leagueName; "f1" -> "Formel 1 · kalender och ställning"; else -> "Sändningar i programguiden · söker på " + f.keywords.take(4).joinToString(", ") }, color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     PillButton("Sluta följa", { Store.edit { Store.d.follows.removeAll { it.id == f.id } }; scope.launch { Sports.refreshBroadcasts() } })
                 }
@@ -96,6 +104,7 @@ fun SportScreen() {
                 }
             }
         }
+    }
     }
 }
 

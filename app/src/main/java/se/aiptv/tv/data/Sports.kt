@@ -62,6 +62,23 @@ object Sports {
     )
     val f1Keywords = listOf("Formel 1", "Formula 1", "F1")
 
+    /** Vintersport – hittas i programguidens titlar (svenska och engelska namn). */
+    val winterPresets: List<Pair<String, List<String>>> = listOf(
+        "Vinterstudion" to listOf("Vinterstudion"),
+        "Längdskidor" to listOf("Längdskidor", "Längdåkning", "Längdskidåkning", "Cross-Country", "Cross Country Skiing", "Tour de Ski", "Langlauf"),
+        "Skidskytte" to listOf("Skidskytte", "Biathlon"),
+        "Alpint" to listOf("Alpint", "Alpine Skiing", "Störtlopp", "Slalom", "Storslalom", "Super-G", "Downhill"),
+        "Backhoppning" to listOf("Backhoppning", "Ski Jumping", "Nordisk kombination", "Nordic Combined"),
+        "Vasaloppet" to listOf("Vasaloppet"),
+        "Freestyle och snowboard" to listOf("Freestyle", "Snowboard", "Puckelpist", "Skicross", "Slopestyle"),
+        "Konståkning" to listOf("Konståkning", "Figure Skating"),
+        "Skridsko" to listOf("Skridsko", "Hastighetsåkning på skridsko", "Speed Skating"),
+        "Bandy" to listOf("Bandy"),
+        "Curling" to listOf("Curling"),
+    )
+    /** "All vintersport" = alla ovan i en bevakning. */
+    val allWinterKeywords: List<String> get() = winterPresets.flatMap { it.second }.distinct()
+
     private val mem = HashMap<String, Pair<Long, Any>>()
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> memo(key: String, ttlMs: Long, load: suspend () -> T): T {
@@ -258,7 +275,6 @@ object Sports {
                                         if (f.kind == "team" && !SPORT_HINT.containsMatchIn("$title $desc")) continue
                                         val ch = live?.byEpgId?.get(progChan.lowercase())?.firstOrNull()
                                         found += Broadcast(title, start, stop, ch, ch?.name ?: names[progChan] ?: progChan, f.id)
-                                        break
                                     }
                                 }
                             }
@@ -271,7 +287,7 @@ object Sports {
         }
         // Samma sändning på flera kanaler: behåll kanaler som finns i listan först.
         return found.sortedWith(compareBy<Broadcast> { it.start }.thenBy { if (it.channel != null) 0 else 1 })
-            .distinctBy { it.title + it.start + (it.channel?.key ?: it.channelName) }
+            .distinctBy { it.followId + it.title + it.start + (it.channel?.key ?: it.channelName) }
     }
 
     private fun parseTime(fmt: SimpleDateFormat, s: String?): Long {

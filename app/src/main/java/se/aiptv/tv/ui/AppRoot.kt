@@ -1,5 +1,9 @@
 package se.aiptv.tv.ui
 
+import se.aiptv.tv.ui.components.LocalFocusBlocked
+import se.aiptv.tv.ui.components.FocusMemory
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -71,6 +75,9 @@ import se.aiptv.tv.ui.screens.SourcesScreen
 import se.aiptv.tv.ui.screens.SportScreen
 import se.aiptv.tv.ui.screens.WhoScreen
 
+/** Sidor som vill styra vart "ner" från menyraden går (t.ex. Sport) sätter sin knapp här. */
+object TopBarDown { var target by mutableStateOf<FocusRequester?>(null) }
+
 object Session { var viewerChosen by mutableStateOf(false) }
 
 @Composable
@@ -134,9 +141,13 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
     val top = Nav.top
     BackHandler(enabled = true) { if (!Nav.back()) exit() }
 
+    // Fliken (t.ex. filmlistan) ligger kvar under film-/seriesidan och spelaren, så att man hamnar
+    // på samma ställe när man backar. Fokus flyttas tillbaka till rutan man tryckte på.
+    LaunchedEffect(top == null) { if (top == null) { delay(120); FocusMemory.restore() } }
+
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        if (top == null || top is Route.Sources || top == Route.AddFollow) {
-            Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalFocusBlocked provides (top != null)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (top == null || top is Route.Sources) 1f else 0f }) {
                 when (Nav.tab) {
                     Tab.Home -> HomeScreen()
                     Tab.Live -> LiveScreen()
@@ -182,7 +193,7 @@ fun TopBar(@Suppress("UNUSED_PARAMETER") rev: Int) {
             Text("AIP TV", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
         }
         Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(30.dp)).background(Color(0x14FFFFFF)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf(Tab.Home, Tab.Live, Tab.Movies, Tab.Series, Tab.Sport).forEach { t -> TabItem(t.title, Nav.tab == t) { Nav.tab = t } }
+            listOf(Tab.Home, Tab.Live, Tab.Movies, Tab.Series, Tab.Sport).forEach { t -> TabItem(t.title, Nav.tab == t) { Nav.tab = t; FocusMemory.tabLast = null } }
             TabIcon(Nav.tab == Tab.Search, { Nav.tab = Tab.Search }) { c -> Icon(Icons.Filled.Search, "Sök", tint = c, modifier = Modifier.size(18.dp)) }
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -199,7 +210,7 @@ fun TopBar(@Suppress("UNUSED_PARAMETER") rev: Int) {
 @Composable
 private fun TabItem(text: String, selected: Boolean, onClick: () -> Unit) {
     Focusable(onClick = onClick, shape = RoundedCornerShape(24.dp), scale = 1.05f, border = false,
-        bg = if (selected) C.Text.copy(alpha = 0.18f) else Color.Transparent, focusedBg = C.Text) { f ->
+        bg = if (selected) C.Text.copy(alpha = 0.18f) else Color.Transparent, focusedBg = C.Text, focusDown = TopBarDown.target) { f ->
         Text(text, Modifier.padding(horizontal = 16.dp, vertical = 7.dp), fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (f) Color(0xFF0A0B0F) else if (selected) C.Text else C.Muted)
     }
@@ -208,7 +219,7 @@ private fun TabItem(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun TabIcon(selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
     Focusable(onClick = onClick, shape = RoundedCornerShape(24.dp), scale = 1.08f, border = false,
-        bg = if (selected) C.Text.copy(alpha = 0.18f) else Color.Transparent, focusedBg = C.Text) { f ->
+        bg = if (selected) C.Text.copy(alpha = 0.18f) else Color.Transparent, focusedBg = C.Text, focusDown = TopBarDown.target) { f ->
         Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) { icon(if (f) Color(0xFF0A0B0F) else C.Muted) }
     }
 }

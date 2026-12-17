@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -57,6 +58,15 @@ import se.aiptv.tv.ui.C
  * Grundstenen för fjärrkontrollen: en ruta som kan få fokus, växer lite och får vit ram.
  * OK = onClick, håll in OK = onLongClick.
  */
+/** Sant när innehållet ligger bakom en annan sida (t.ex. filmsidan) – då går det inte att flytta fokus dit. */
+val LocalFocusBlocked = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Kommer ihåg vilken ruta man tryckte på, så att fokus hamnar där igen när man backar. */
+object FocusMemory {
+    var tabLast: FocusRequester? = null
+    fun restore() { try { tabLast?.requestFocus() } catch (_: Exception) {} }
+}
+
 @Composable
 fun Focusable(
     onClick: () -> Unit,
@@ -69,8 +79,12 @@ fun Focusable(
     focusedBg: Color = bg,
     focusRequester: FocusRequester? = null,
     onFocus: (() -> Unit)? = null,
+    focusDown: FocusRequester? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
+    val blocked = LocalFocusBlocked.current
+    val own = focusRequester ?: remember { FocusRequester() }
+    fun mark() { if (se.aiptv.tv.ui.Nav.stack.isEmpty()) FocusMemory.tabLast = own }
     var focused by remember { mutableStateOf(false) }
     var longFired by remember { mutableStateOf(false) }
     val s by animateFloatAsState(if (focused) scale else 1f, label = "focusScale")
@@ -78,7 +92,8 @@ fun Focusable(
         modifier
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer { scaleX = s; scaleY = s }
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusRequester(own)
+            .focusProperties { canFocus = !blocked; if (focusDown != null) down = focusDown }
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus?.invoke()
@@ -90,12 +105,12 @@ fun Focusable(
                         KeyEventType.KeyDown -> {
                             if (ev.nativeKeyEvent.repeatCount == 1 && onLongClick != null && !longFired) {
                                 longFired = true
-                                onLongClick()
+                                mark(); onLongClick()
                             }
                             true
                         }
                         KeyEventType.KeyUp -> {
-                            if (!longFired) onClick()
+                            if (!longFired) { mark(); onClick() }
                             longFired = false
                             true
                         }
