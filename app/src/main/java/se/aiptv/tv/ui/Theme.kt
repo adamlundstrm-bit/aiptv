@@ -1,14 +1,11 @@
 package se.aiptv.tv.ui
 
-import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -30,28 +27,9 @@ object C {
     val Glass = Color(0x1FFFFFFF)
 }
 
-private var cachedFamily: FontFamily? = null
-
-/** Inter om typsnittet har hämtats (Hämta typsnitt.bat), annars TV:ns standardtypsnitt. */
-fun interFamily(ctx: Context): FontFamily {
-    cachedFamily?.let { return it }
-    val files = try { ctx.assets.list("fonts")?.toSet() ?: emptySet() } catch (e: Exception) { emptySet() }
-    val weights = listOf(
-        "Inter-Regular.ttf" to FontWeight.Normal,
-        "Inter-Medium.ttf" to FontWeight.Medium,
-        "Inter-SemiBold.ttf" to FontWeight.SemiBold,
-        "Inter-Bold.ttf" to FontWeight.Bold,
-        "Inter-ExtraBold.ttf" to FontWeight.ExtraBold,
-    ).filter { it.first in files }
-    val fam = if (weights.isEmpty()) FontFamily.Default
-    else FontFamily(weights.map { (f, w) -> Font("fonts/$f", ctx.assets, w) })
-    cachedFamily = fam
-    return fam
-}
-
 @Composable
 fun AipTheme(content: @Composable () -> Unit) {
-    val fam = interFamily(LocalContext.current)
+    val fam = platformFontFamily()
     val base = TextStyle(fontFamily = fam, color = C.Text)
     val typo = Typography(
         displayLarge = base.copy(fontSize = 64.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.5).sp),

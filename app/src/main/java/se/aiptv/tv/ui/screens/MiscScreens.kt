@@ -196,7 +196,8 @@ fun LoginScreen(first: Boolean) {
     var status by remember { mutableStateOf("") }
     // Mobil: skriv in direkt (QR-koden är till för att skriva på mobilen när appen körs på TV:n).
     val phone = Ui.phone
-    var manual by remember { mutableStateOf(phone) }
+    val typeOnly = phone || se.aiptv.tv.ui.LocalKeyboardFirst.current
+    var manual by remember { mutableStateOf(typeOnly) }
     val a0 = Store.account
     var server by remember { mutableStateOf(a0?.server ?: "") }
     var user by remember { mutableStateOf(a0?.user ?: "") }
@@ -268,8 +269,8 @@ fun LoginScreen(first: Boolean) {
                     TvTextField(pass, { pass = it }, if (a0 != null) "Lösenord (tomt = oförändrat)" else "Lösenord", password = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PillButton("Logga in", { scope.launch { submit(PhoneForm(server.trim(), user.trim(), pass, Store.settings.tmdbKey, Store.settings.sportsKey)) } }, primary = true)
-                        if (!phone) PillButton("Visa QR-kod", { manual = false })
-                        if (phone && !first) PillButton("Tillbaka", { Nav.pop() })
+                        if (!typeOnly) PillButton("Visa QR-kod", { manual = false })
+                        if (typeOnly && !first) PillButton("Tillbaka", { Nav.pop() })
                     }
                 }
                 if (status.isNotBlank()) Text(status, color = if (status.startsWith("Klart")) C.Ok else C.Accent, fontWeight = FontWeight.SemiBold)

@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.dp
  */
 val LocalPhone = compositionLocalOf { false }
 
+/** Sant på datorn: man har ett riktigt tangentbord, så formulär visas direkt (ingen QR-inloggning via mobilen). */
+val LocalKeyboardFirst = compositionLocalOf { false }
+
 object Ui {
     /** Marginal mot skärmkanten. */
     val edge: Dp @Composable @ReadOnlyComposable get() = if (LocalPhone.current) 16.dp else 48.dp
