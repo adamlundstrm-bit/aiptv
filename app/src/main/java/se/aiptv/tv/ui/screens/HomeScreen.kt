@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.data.HomeCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -88,7 +89,9 @@ import java.util.Locale
 @Composable
 fun HomeScreen() {
     @Suppress("UNUSED_VARIABLE") val rev = Store.rev
-    val live = Library.live; val vod = Library.vod; val series = Library.series
+    // Innan hela biblioteket är inläst visas startsidan från förra gångens ögonblicksbild.
+    val full = Library.vod != null
+    val live = Library.live; val vod = Library.vod ?: HomeCache.vod; val series = Library.series ?: HomeCache.series
     val d = Store.d
 
     if (live == null && vod == null) {
@@ -97,12 +100,12 @@ fun HomeScreen() {
     }
 
     // Toppkortet: roterar mellan det du håller på med och det som är populärt på streamingtjänsterna.
-    val heroes = remember(vod, series, Discover.rows, Discover.trending, d.resume.size, Store.viewer.id) { buildHeroes(vod, d) }
+    val heroes = remember(vod, series, Discover.rows, Discover.trending, d.resume.size, Store.viewer.id) { buildHeroes(vod, series, d) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val newVodList = remember(vod, Store.viewer.id) { Library.preferredVod(30) }
-    val newSeriesList = remember(series, Store.viewer.id) { Library.preferredSeries(30) }
-    val uhdList = remember(vod, Store.viewer.id) { vod?.uhd?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() }
+    val newVodList = remember(vod, HomeCache.newVod, Store.viewer.id) { if (full) Library.preferredVod(30) else HomeCache.newVod }
+    val newSeriesList = remember(series, HomeCache.newSeries, Store.viewer.id) { if (Library.series != null) Library.preferredSeries(30) else HomeCache.newSeries }
+    val uhdList = remember(vod, HomeCache.uhd, Store.viewer.id) { if (full) vod?.uhd?.filter { v -> Library.vodAllowed(v) }?.take(30) ?: emptyList() else HomeCache.uhd }
     val imdbReady = Imdb.ready
     val imdbTop = remember(Discover.top, imdbReady) {
         Discover.top.mapNotNull { it.imdbId?.let { id -> Imdb.rating(id) }?.let { r -> it to r } }
@@ -290,9 +293,8 @@ class HeroItem(val title: String, val year: String, val overview: String, val ba
                val vod: Vod?, val series: Series?, val tmdbId: String?, val resumed: Boolean = false)
 
 /** Först det du håller på med (filmer och serier), sedan det som trendar just nu och finns i ditt bibliotek. */
-private fun buildHeroes(vod: VodLib?, d: se.aiptv.tv.data.ViewerData): List<HeroItem> {
+private fun buildHeroes(vod: VodLib?, ser: se.aiptv.tv.data.SeriesLib?, d: se.aiptv.tv.data.ViewerData): List<HeroItem> {
     val out = ArrayList<HeroItem>()
-    val ser = Library.series
     for ((k, r) in d.resume.entries.sortedByDescending { it.value.at }) {
         if (out.size >= 3) break
         if (k.startsWith("m")) vod?.byId?.get(k.drop(1).toIntOrNull() ?: -1)?.let { v ->

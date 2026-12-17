@@ -132,6 +132,11 @@ object Imdb {
     private var readyState by androidx.compose.runtime.mutableStateOf(false)
     val ready get() = readyState
 
+    /** Läser redan nedladdade betyg från disk direkt vid start (utan att hämta nytt). */
+    suspend fun loadQuick() = lock.withLock {
+        withContext(Dispatchers.IO) { if (data == null && file.exists()) data = try { load() } catch (_: Throwable) { null } }
+    }
+
     suspend fun ensure() = lock.withLock {
         withContext(Dispatchers.IO) {
             try {

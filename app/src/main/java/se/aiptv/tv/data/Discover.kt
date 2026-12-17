@@ -43,6 +43,15 @@ object Discover {
     /** Vad som hände senast – visas under Inställningar så att det går att felsöka. */
     var status by mutableStateOf("inte hämtat än"); private set
     private val TOP = Provider("", "IMDb", 0xFFF5C518)
+
+    fun providerByName(n: String): Provider = providers.firstOrNull { it.name == n } ?: if (n == "IMDb") TOP else TREND
+
+    /** Från startsidans ögonblicksbild: visa direkt, innan TMDB och biblioteket hunnit laddas. */
+    fun restore(r: List<Pair<Provider, List<DiscoverItem>>>, t: List<DiscoverItem>, tp: List<DiscoverItem>) {
+        if (rows.isEmpty()) rows = r
+        if (trending.isEmpty()) trending = t
+        if (top.isEmpty()) top = tp
+    }
     private val lock = Mutex()
     private val dir by lazy { File(Net.cacheDir, "discover").apply { mkdirs() } }
 

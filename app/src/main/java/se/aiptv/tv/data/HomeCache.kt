@@ -1,0 +1,84 @@
+package se.aiptv.tv.data
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Ögonblicksbild av startsidan. Sparas när allt är inläst och visas direkt vid nästa start,
+ * medan hela biblioteket läses in i bakgrunden. Innehåller bara de titlar som syns på Hem.
+ */
+object HomeCache {
+    var vod by mutableStateOf<VodLib?>(null); private set
+    var series by mutableStateOf<SeriesLib?>(null); private set
+    var newVod by mutableStateOf<List<Vod>>(emptyList()); private set
+    var newSeries by mutableStateOf<List<Series>>(emptyList()); private set
+    var uhd by mutableStateOf<List<Vod>>(emptyList()); private set
+
+    private fun file(a: Account) = File(Net.cacheDir, "home_${a.id}_${Store.viewer.id}.json")
+
+    private fun vj(v: Vod) = JSONObject().put("i", v.id).put("n", v.name).put("l", v.logo ?: "").put("c", JSONArray(v.cats)).put("a", v.added)
+        .put("r", v.rating.toDouble()).put("e", v.ext).put("y", v.year).put("t", v.tmdb ?: "")
+    private fun sj(s: Series) = JSONObject().put("i", s.id).put("n", s.name).put("l", s.cover ?: "").put("c", JSONArray(s.cats)).put("a", s.added)
+        .put("r", s.rating.toDouble()).put("y", s.year).put("t", s.tmdb ?: "")
+    private fun cats(a: JSONArray?) = if (a == null) emptyList() else List(a.length()) { a.optString(it) }
+    private fun JSONObject.s(k: String) = optString(k).ifBlank { null }
+    private fun vo(o: JSONObject) = Vod(o.optInt("i"), o.optString("n"), o.s("l"), cats(o.optJSONArray("c")), o.optLong("a"), o.optDouble("r").toFloat(), o.optString("e", "mp4"), o.optString("y"), o.s("t"))
+    private fun so(o: JSONObject) = Series(o.optInt("i"), o.optString("n"), o.s("l"), cats(o.optJSONArray("c")), o.optLong("a"), o.optDouble("r").toFloat(), o.optString("y"), o.s("t"))
+
+    private fun dj(d: DiscoverItem) = JSONObject().put("id", d.tmdbId).put("ti", d.title).put("y", d.year).put("o", d.overview).put("b", d.backdrop ?: "")
+        .put("p", d.poster ?: "").put("pop", d.popularity).put("v", d.vod?.id ?: 0).put("s", d.series?.id ?: 0).put("pv", d.provider.name).put("im", d.imdbId ?: "")
+
+    /** Läser bilden (snabbt, liten fil) – körs innan biblioteket läses in. */
+    suspend fun load() = withContext(Dispatchers.IO) {
+        val a = Store.account ?: return@withContext
+        val f = file(a); if (!f.exists()) return@withContext
+        try {
+            val j = JSONObject(f.readText())
+            val vods = j.optJSONArray("vods")?.let { arr -> List(arr.length()) { vo(arr.getJSONObject(it)) } } ?: emptyList()
+            val sers = j.optJSONArray("series")?.let { arr -> List(arr.length()) { so(arr.getJSONObject(it)) } } ?: emptyList()
+            val vl = VodLib(emptyList(), vods); val sl = SeriesLib(emptyList(), sers)
+            fun ids(k: String) = j.optJSONArray(k)?.let { arr -> List(arr.length()) { arr.optInt(it) } } ?: emptyList()
+            newVod = ids("newVod").mapNotNull { vl.byId[it] }
+            newSeries = ids("newSeries").mapNotNull { sl.byId[it] }
+            uhd = ids("uhd").mapNotNull { vl.byId[it] }
+            fun items(arr: JSONArray?): List<DiscoverItem> = if (arr == null) emptyList() else List(arr.length()) { arr.getJSONObject(it) }.mapNotNull { o ->
+                val p = Discover.providerByName(o.optString("pv"))
+                val v = vl.byId[o.optInt("v")]; val s = sl.byId[o.optInt("s")]
+                if (v == null && s == null) null else DiscoverItem(o.optInt("id"), o.optString("ti"), o.optString("y"), o.optString("o"), o.s("b"), o.s("p"),
+                    o.optDouble("pop"), v, s, p, o.s("im"))
+            }
+            val rows = j.optJSONArray("rows")?.let { arr -> List(arr.length()) { arr.getJSONObject(it) } }?.map { r ->
+                Discover.providerByName(r.optString("pv")) to items(r.optJSONArray("items"))
+            }?.filter { it.second.isNotEmpty() } ?: emptyList()
+            Discover.restore(rows, items(j.optJSONArray("trending")), items(j.optJSONArray("top")))
+            vod = vl; series = sl
+        } catch (e: Exception) { Log.e(e) }
+    }
+
+    /** Sparar vad Hem visar just nu (anropas när biblioteket och topplistorna är klara). */
+    suspend fun save() = withContext(Dispatchers.Default) {
+        val a = Store.account ?: return@withContext
+        if (Library.vod == null && Library.series == null) return@withContext
+        try {
+            val nv = Library.preferredVod(30); val ns = Library.preferredSeries(30)
+            val uh = Library.vod?.uhd?.filter { Library.vodAllowed(it) }?.take(30) ?: emptyList()
+            val all = Discover.rows.flatMap { it.second } + Discover.trending + Discover.top
+            val resumed = Store.d.resume.keys.filter { it.startsWith("m") }.mapNotNull { k -> k.drop(1).toIntOrNull()?.let { Library.vod?.byId?.get(it) } }
+            val resumedS = Store.d.resume.values.mapNotNull { r -> r.ref.takeIf { it.startsWith("series:") }?.substringAfter(':')?.toIntOrNull()?.let { Library.series?.byId?.get(it) } }
+            val vods = (nv + uh + resumed + all.mapNotNull { it.vod }).distinctBy { it.id }
+            val sers = (ns + resumedS + all.mapNotNull { it.series }).distinctBy { it.id }
+            val j = JSONObject()
+                .put("vods", JSONArray(vods.map { vj(it) })).put("series", JSONArray(sers.map { sj(it) }))
+                .put("newVod", JSONArray(nv.map { it.id })).put("newSeries", JSONArray(ns.map { it.id })).put("uhd", JSONArray(uh.map { it.id }))
+                .put("rows", JSONArray(Discover.rows.map { (p, l) -> JSONObject().put("pv", p.name).put("items", JSONArray(l.map { dj(it) })) }))
+                .put("trending", JSONArray(Discover.trending.map { dj(it) })).put("top", JSONArray(Discover.top.map { dj(it) }))
+            withContext(Dispatchers.IO) { val f = file(a); val tmp = File(f.path + ".tmp"); tmp.writeText(j.toString()); f.delete(); tmp.renameTo(f) }
+        } catch (e: Exception) { Log.e(e) }
+    }
+}

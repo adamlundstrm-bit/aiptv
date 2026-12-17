@@ -94,11 +94,14 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
     // Start: läs biblioteket (från disk), IMDb-betyg, programguiden för det du följer och kolla uppdateringar.
     LaunchedEffect(account?.id) {
         if (account == null) return@LaunchedEffect
+        // Hem visas direkt från förra gångens ögonblicksbild, och IMDb-betygen läses från disk.
+        se.aiptv.tv.data.HomeCache.load()
+        launch { Imdb.loadQuick() }
         Library.loadAll()
         try { Xtream.accountInfo(account) } catch (_: Exception) {}
         launch { delay(15_000); Imdb.ensure() }   // efter biblioteket, så att TV:n inte gör allt på en gång
         launch { Sports.refreshBroadcasts() }
-        launch { se.aiptv.tv.data.Discover.load() }
+        launch { se.aiptv.tv.data.Discover.load(); delay(20_000); se.aiptv.tv.data.HomeCache.save() }
         // Programguiden läses om varannan timme så att "Sport just nu" och dina matcher hålls aktuella.
         launch { while (true) { delay(2 * 3_600_000L); Sports.refreshBroadcasts(); se.aiptv.tv.data.Discover.load() } }
     }
