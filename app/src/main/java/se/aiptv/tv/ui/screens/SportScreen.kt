@@ -98,20 +98,25 @@ fun SportScreen() {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(Brush.linearGradient(listOf(sportColors(f).first.copy(alpha = 0.22f), C.Panel, C.Panel)))
                 .padding(22.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SportBadge(f, 52.dp)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(f.name, style = MaterialTheme.typography.headlineMedium)
-                        Text(when (f.kind) { "team" -> f.leagueName; "f1" -> "Formel 1 · kalender och ställning"; else -> "Sändningar i programguiden · söker på " + f.keywords.take(4).joinToString(", ") }, color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    val idx = follows.indexOfFirst { it.id == f.id }
+                val idx = follows.indexOfFirst { it.id == f.id }
+                val buttons: @Composable () -> Unit = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (idx > 0) PillButton("▲ Upp", { moveFollow(f.id, -1) })
                         if (idx < follows.size - 1) PillButton("▼ Ner", { moveFollow(f.id, 1) })
                         PillButton("Sluta följa", { Store.edit { Store.d.follows.removeAll { it.id == f.id } }; scope.launch { Sports.refreshBroadcasts() } })
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SportBadge(f, if (Ui.phone) 44.dp else 52.dp)
+                    Spacer(Modifier.width(if (Ui.phone) 12.dp else 16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(f.name, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(when (f.kind) { "team" -> f.leagueName; "f1" -> "Formel 1 · kalender och ställning"; else -> "Sändningar i programguiden · söker på " + f.keywords.take(4).joinToString(", ") }, color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Mobil: knapparna får en egen rad under namnet, annars trycks namnet ihop till en bokstav per rad.
+                    if (!Ui.phone) buttons()
+                }
+                if (Ui.phone) { Spacer(Modifier.height(12.dp)); buttons() }
                 Spacer(Modifier.height(14.dp))
                 when (f.kind) {
                     "team" -> TeamSection(f, spoiler)
