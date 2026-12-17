@@ -30,6 +30,17 @@ jobs:
       - name: Kör testerna
         run: gradle --no-daemon :app:testDebugUnitTest
 
+      - name: Testa dartdatans tolkning
+        run: python3 .github/scripts/build_darts.py --selftest
+
+      # Provar mot riktiga Wikipedia på pull requests (stoppar inte bygget om Wikipedia inte svarar).
+      - name: Prova dartdatan mot Wikipedia
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          python3 .github/scripts/build_darts.py /tmp/darts
+          python3 -c "import json; d=json.load(open('/tmp/darts/darts.json')); [print(e['start'], e['end'], e['tour'], e['name'], '|', e['place']) for e in d['events']]; [print(t['name'], len(t['matches']), 'matcher; idag:', [(m['no'], m['round'], m['p1']['name'], m['s1'], m['s2'], m['p2']['name'], m['winner']) for m in t['matches'] if abs(m['start'] - d['generated']) < 86400]) for t in d['tournaments']]"
+
       # Datorversionen använder samma kod – kompilerar den inte har något Android-specifikt smugit in i den gemensamma koden.
       - name: Kompilera datorversionen
         run: gradle --no-daemon :desktop:compileKotlin

@@ -1,0 +1,171 @@
+===List of qualifiers===
+The full list of qualifiers is shown below.<ref name="PDCField"/>
+
+{{col-start}}
+{{col-3}}
+'''PDC Order of Merit'''
+(''Top 32 seeded'')
+# '''{{flagathlete|[[Luke Littler]]|ENG}}'''
+# '''{{flagathlete|[[Gerwyn Price]]|WAL}}'''
+# '''{{flagathlete|[[Jermaine Wattimena]]|NED}}'''
+# '''{{flagathlete|[[Ross Smith (darts player)|Ross Smith]]|ENG}}'''
+{{col-3}}
+'''International qualifiers'''
+* {{flagathlete|Anton Östlund|SWE}} ''(first round)''
+* {{flagathlete|Jesús Sálate|ESP}}
+{{col-end}}
+
+==Schedule==
+All times are given in [[Greenwich Mean Time|GMT]].
+
+{{hidden begin|expanded=yes|titlestyle=text-align:center;background:#FFFFFF; border-top:#CE1126 2px solid; border-bottom:#CE1126 2px solid;|title=Tuesday, 15 December 2026}}
+{| class="wikitable" style="text-align: center;"
+|+ '''Evening session (19:00 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+! width="2%" | Round
+! width="15%" | Player 1
+! width="5%" | Score
+! width="15%" | Player 2
+! width="3%" | Set 1
+! width="3%" | Set 2
+! width="3%" | Set 3
+! width="3%" | Set 4
+! width="3%" | Set 5
+|-
+| '''32''' || rowspan="4" | 1 || '''[[Damon Heta]]''' 92.09 || {{dart score|3|2}} || Anton Östlund 86.92 || {{dart score|3|0}} || {{dart score|3|1}} || {{dart score|1|3}} || {{dart score|0|3}} || {{dart score|4|2}}
+|}
+{{hidden end}}
+
+{{hidden begin|expanded=yes|titlestyle=text-align:center;background:#FFFFFF; border-top:#CE1126 2px solid; border-bottom:#CE1126 2px solid;|title=Thursday, 17 December 2026}}
+{| class="wikitable" style="text-align: center;"
+|+ '''Afternoon session (12:30 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+! width="2%" | Round
+! width="15%" | Player 1
+! width="5%" | Score
+! width="15%" | Player 2
+! width="3%" | Set 1
+! width="3%" | Set 2
+! width="3%" | Set 3
+! width="3%" | Set 4
+! width="3%" | Set 5
+|-
+| '''41''' || rowspan="4" | 1 || '''[[Mensur Suljović]]''' 88.20 || {{dart score|3|0}} || Stef Kosters 81.74 || {{dart score|3|1}} || {{dart score|3|0}} || {{dart score|3|0}} ||  colspan=2{{n/a}}
+|-
+| '''42''' || [[Ritchie Edhouse]] 85.10 || {{dart score|1|3}} || '''[[Darius Labanauskas]]''' 88.36 || {{dart score|2|3}} || {{dart score|3|1}} || {{dart score|0|3}} || {{dart score|1|3}} || {{n/a}}
+|}
+{| class="wikitable" style="text-align: center;"
+|+ '''Evening session (19:00 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+! width="2%" | Round
+! width="15%" | Player 1
+! width="5%" | Score
+! width="15%" | Player 2
+! width="3%" | Set 1
+! width="3%" | Set 2
+! width="3%" | Set 3
+! width="3%" | Set 4
+! width="3%" | Set 5
+|-
+| '''46''' || rowspan="4" | 1 || [[Jermaine Wattimena]] ||  || Jesús Sálate ||  ||  ||  ||  || 
+|-
+| '''47''' || [[Gerwyn Price]] ||  || [[Raymond Smith (darts player)|Raymond Smith]]<ref>note</ref> ||  ||  ||  ||  || 
+|}
+{{hidden end}}
+
+{{hidden begin|expanded=yes|titlestyle=text-align:center;background:#FFFFFF; border-top:#CE1126 2px solid; border-bottom:#CE1126 2px solid;|title=Sunday, 20 December 2026}}
+{| class="wikitable" style="text-align: center;"
+|+ '''Afternoon session (12:30 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+! width="2%" | Round
+! width="15%" | Player 1
+! width="5%" | Score
+! width="15%" | Player 2
+! width="3%" | Set 1
+! width="3%" | Set 2
+! width="3%" | Set 3
+! width="3%" | Set 4
+! width="3%" | Set 5
+|-
+| '''65''' || rowspan="4" | 2 || style="text-align:center;" |  ||  || style="text-align:center;" |  ||  ||  ||  ||  ||  || 
+|-
+| '''66''' || style="text-align:center;" |  ||  || style="text-align:center;" |  ||  ||  ||  ||  ||  || 
+|}
+{{hidden end}}
+
+{{hidden begin|expanded=yes|title=Tuesday, 29 December 2026}}
+{| class="wikitable" style="text-align: center;"
+|+ '''Evening session (19:00 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+! width="2%" | Round
+|-
+| '''112''' || 3 || style="text-align:center;" |  ||  || style="text-align:center;" |  ||  ||  ||  ||  ||  ||  || 
+|- style="border-top:2px solid #a2a9b1;"
+| '''113''' || rowspan="2" | 4 || style="text-align:center;" |  ||  || style="text-align:center;" |  ||  ||  ||  ||  ||  ||  || 
+|}
+{{hidden end}}
+
+{{hidden begin|expanded=yes|titlestyle=text-align:center;background:#FFFFFF; border-top:#CE1126 2px solid; border-bottom:#CE1126 2px solid;|title=Friday, 1 January 2027}}
+{| class="wikitable" style="text-align: center;"
+|+ '''Evening session (19:00 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+! width="2%" | Round
+! width="15%" | Player 1
+! width="5%" | Score
+! width="15%" | Player 2
+! width="3%" | Set 1
+! width="3%" | Set 2
+! width="3%" | Set 3
+! width="3%" | Set 4
+! width="3%" | Set 5
+! width="3%" | Set 6
+! width="3%" | Set 7
+! width="3%" | Set 8
+! width="3%" | Set 9
+|-
+| '''123''' || rowspan="2" | QF || style="text-align:center;" |  ||  || style="text-align:center;" |  ||  ||  ||  ||  ||  ||  ||  ||  ||  || 
+|}
+{{hidden end}}
+
+{{hidden begin|expanded=yes|titlestyle=text-align:center;background:#FFFFFF; border-top:#CE1126 2px solid; border-bottom:#CE1126 2px solid;|title=Sunday, 3 January 2027}}
+{| class="wikitable" style="text-align: center;"
+|+ '''Evening session (20:00 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+! width="2%" | Round
+! width="15%" | Player 1
+! width="5%" | Score
+! width="15%" | Player 2
+! width="3%" | Set 1
+! width="3%" | Set 2
+! width="3%" | Set 3
+! width="3%" | Set 4
+! width="3%" | Set 5
+! width="3%" | Set 6
+! width="3%" | Set 7
+! width="3%" | Set 8
+! width="3%" | Set 9
+! width="3%" | Set 10
+! width="3%" | Set 11
+! width="3%" | Set 12
+! width="3%" | Set 13
+|-
+| '''127''' || F || style="text-align:center;" |  ||  || style="text-align:center;" |  ||  ||  ||  ||  ||  ||  ||  ||  ||  ||  ||  ||  ||  || 
+|}
+{{hidden end}}
+
+==Draw==
+====Section 1====
+{{#invoke:bracket|16TeamBracket
+| RD1-seed01 = 1
+| RD1-team01 = {{PDCFlag|Luke Littler|avg=102.10}}
+| RD1-seed02 = &nbsp;
+| RD1-team02 = {{PDCFlag|Christian Kist|avg=91.75}}
+| RD1-seed05 = 20
+| RD1-team05 = {{PDCFlag|Jermaine Wattimena}}
+| RD1-seed06 = Q
+| RD1-team06 = {{PDCFlag|Jesús Sálate}}
+| RD1-seed07 = 3
+| RD1-team07 = {{PDCFlag|Gerwyn Price}}
+}}
+
+== Tournament statistics ==

@@ -225,7 +225,7 @@ private fun FixtureCard(fx: Fixture, spoiler: Boolean) {
     }
 }
 
-private fun addReminder(b: Broadcast) {
+internal fun addReminder(b: Broadcast) {
     val ch = b.channel ?: return
     Store.edit { Store.d.reminders.removeAll { it.start == b.start && it.channelKey == ch.key }; Store.d.reminders.add(Reminder(b.start.toString() + ch.key, b.title, b.start, ch.key, ch.name)) }
     Toast.show("Påminnelse satt: ${whenText(b.start)} på ${ch.name}")
