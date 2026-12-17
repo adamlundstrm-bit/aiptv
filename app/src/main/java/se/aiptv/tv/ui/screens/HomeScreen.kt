@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.components.formatVotes
 import se.aiptv.tv.ui.TopBarDown
 import androidx.compose.runtime.DisposableEffect
 import se.aiptv.tv.data.DiscoverItem
@@ -207,9 +208,14 @@ fun HomeScreen() {
             Spacer(Modifier.height(18.dp))
         }
 
-        // IMDb topplista genom tiderna – bara filmer du har, sorterade på IMDb-betyg (minst 25 000 röster).
-        val imdbTop = Discover.top.map { it to Imdb.rating(it.imdbId) }
-            .sortedWith(compareByDescending<Pair<DiscoverItem, Pair<Float, Int>?>> { (_, r) -> if (r != null && r.second >= 25_000) r.first else 0f })
+        // IMDb topplista genom tiderna – bara filmer du har. Endast titlar med minst 50 000 IMDb-röster
+        // tas med, så att filmer med ett fåtal omdömen aldrig hamnar här. Saknas IMDb-betyget visas inte titeln.
+        val imdbReady = Imdb.ready
+        val imdbTop = remember(Discover.top, imdbReady) {
+            Discover.top.mapNotNull { it.imdbId?.let { id -> Imdb.rating(id) }?.let { r -> it to r } }
+                .filter { (_, r) -> r.second >= MIN_VOTES }
+                .sortedByDescending { (_, r) -> r.first }
+        }
         if (imdbTop.size >= 3) item {
             Row(Modifier.padding(start = 48.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("IMDb", Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFF5C518)).padding(horizontal = 7.dp, vertical = 2.dp),
@@ -220,7 +226,7 @@ fun HomeScreen() {
                 items(imdbTop.withIndex().toList(), key = { "t" + it.value.first.tmdbId }) { (i, p) ->
                     val (x, r) = p
                     PosterCard(x.title, x.poster ?: x.vod?.logo, { x.vod?.let { v -> Nav.push(Route.MovieDetail(v)) } },
-                        subtitle = listOfNotNull(x.year.ifBlank { null }, r?.let { "IMDb " + String.format("%.1f", it.first).replace('.', ',') }).joinToString(" · "),
+                        subtitle = listOfNotNull(x.year.ifBlank { null }, "IMDb " + String.format("%.1f", r.first).replace('.', ',') + " · " + formatVotes(r.second)).joinToString(" · "),
                         badge = "${i + 1}", badgeColor = Color(0xFFF5C518))
                 }
             }
@@ -372,3 +378,6 @@ private fun SportNowCard(b: se.aiptv.tv.data.Broadcast) {
         }
     }
 }
+
+/** Minsta antal IMDb-röster för att en film ska räknas till topplistan. */
+private const val MIN_VOTES = 50_000

@@ -1,5 +1,7 @@
 package se.aiptv.tv.data
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -122,10 +124,13 @@ object MetaRepo {
 object Imdb {
     private const val URL = "https://datasets.imdbws.com/title.ratings.tsv.gz"
     private var data: LongArray? = null
+        set(v) { field = v; readyState = v != null }
     private val lock = Mutex()
     private val file by lazy { File(Net.cacheDir, "imdb_ratings.bin") }
 
-    val ready get() = data != null
+    /** Blir sant när betygen är inlästa – skärmar som läser den ritas om då. */
+    private var readyState by androidx.compose.runtime.mutableStateOf(false)
+    val ready get() = readyState
 
     suspend fun ensure() = lock.withLock {
         withContext(Dispatchers.IO) {
