@@ -6,7 +6,23 @@ import se.aiptv.tv.data.Store
 import se.aiptv.tv.player.Actions
 import se.aiptv.tv.player.Player
 
-class App : Application() {
+class App : Application(), coil.ImageLoaderFactory {
+    /**
+     * Bildladdare för hela appen: kan visa SVG-loggor och skickar sport-nyckeln till sportapi.ai
+     * (deras lagloggor hämtas via API:t och kräver nyckeln).
+     */
+    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
+        .okHttpClient {
+            se.aiptv.tv.data.Net.client.newBuilder().addInterceptor { chain ->
+                val r = chain.request()
+                val key = se.aiptv.tv.data.Store.settings.sports
+                chain.proceed(if (r.url.host.endsWith("sportapi.ai") && key.isNotBlank()) r.newBuilder().header("X-Api-Key", key).build() else r)
+            }.build()
+        }
+        .components { add(coil.decode.SvgDecoder.Factory()) }
+        .crossfade(true)
+        .build()
+
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)

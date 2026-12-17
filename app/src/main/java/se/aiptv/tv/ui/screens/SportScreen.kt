@@ -1,5 +1,7 @@
 package se.aiptv.tv.ui.screens
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Brush
 import se.aiptv.tv.ui.TopBarDown
@@ -336,7 +338,7 @@ fun sportSymbol(f: Follow): String = when {
 fun SportBadge(f: Follow, size: androidx.compose.ui.unit.Dp) {
     if (f.logo.isNotBlank()) {
         Box(Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)).padding(6.dp)) {
-            AsyncImage(f.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            TeamLogo(f.logo, f.name, size - 12.dp)
         }
         return
     }
@@ -350,9 +352,14 @@ fun SportBadge(f: Follow, size: androidx.compose.ui.unit.Dp) {
 /** Lagets logga, eller initialer i en cirkel om loggan saknas. */
 @Composable
 fun TeamLogo(url: String?, name: String, size: androidx.compose.ui.unit.Dp) {
-    if (!url.isNullOrBlank()) AsyncImage(url, name, contentScale = ContentScale.Fit, modifier = Modifier.size(size))
-    else Box(Modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x26FFFFFF)), contentAlignment = Alignment.Center) {
-        Text(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase(), fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
+    // Initialerna visas tills loggan laddats – och ligger kvar om den inte går att hämta.
+    var ok by remember(url) { mutableStateOf(false) }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (!ok) Box(Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x26FFFFFF)), contentAlignment = Alignment.Center) {
+            Text(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase(), fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
+        }
+        if (!url.isNullOrBlank()) AsyncImage(url, name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+            onSuccess = { ok = true }, onError = { ok = false })
     }
 }
 
