@@ -146,6 +146,19 @@ fun PlayerScreen(pip: Boolean) {
     val showNext = r.next != null && !r.live && !nextDismissed && Player.lengthMs > 0 &&
         Player.displayTime >= Player.nextPromptAt && Player.msg != Msg.Countdown && Player.msg != Msg.Finished
     val nextFr = remember { FocusRequester() }
+    // Bilden står still men ljudet går (avkodningen hinner inte): visa en ruta med vad man kan göra.
+    val showDecode = !Player.decodeIssue.isNullOrEmpty()
+    val decodeFr = remember { FocusRequester() }
+    LaunchedEffect(showDecode) { if (showDecode) { overlay = false; panel = Panel.None; delay(120); try { decodeFr.requestFocus() } catch (_: Exception) {} } }
+    val hdAlt = remember(r, showDecode) {
+        if (!showDecode) null else r.rkey.takeIf { it.startsWith("m") }?.drop(1)?.toIntOrNull()?.let { id ->
+            Library.vod?.let { lib -> lib.byId[id]?.let { cur ->
+                val key = MetaRepo.cleanTitle(cur.name).lowercase()
+                val uhd = Regex("(?<![a-z0-9])(4k|uhd|2160p?)(?![a-z0-9])", RegexOption.IGNORE_CASE)
+                lib.items.firstOrNull { it.id != cur.id && !uhd.containsMatchIn(it.name) && MetaRepo.cleanTitle(it.name).lowercase() == key }
+            } }
+        }
+    }
     LaunchedEffect(showNext) { if (showNext) { overlay = false; panel = Panel.None; delay(120); try { nextFr.requestFocus() } catch (_: Exception) {} } }
 
     // Dölj kontrollerna efter 5 s utan knapptryck.
@@ -192,6 +205,7 @@ fun PlayerScreen(pip: Boolean) {
 
     BackHandler(enabled = true) {
         when {
+            showDecode -> Player.ignoreDecodeIssue()
             showNext -> nextDismissed = true
             panel != Panel.None -> panel = Panel.None
             tabsOpen -> { tabsOpen = false; try { progressFr.requestFocus() } catch (_: Exception) {} }
@@ -220,7 +234,7 @@ fun PlayerScreen(pip: Boolean) {
                 digits = (digits + (code - AKeyEvent.KEYCODE_0)).takeLast(4); digitSeq++
                 Player.showOsd("Kanal ${digits}_"); return@onPreviewKeyEvent true
             }
-            if (overlay || panel != Panel.None || showNext) return@onPreviewKeyEvent false
+            if (overlay || panel != Panel.None || showNext || showDecode) return@onPreviewKeyEvent false
             // Kontrollerna är dolda: piltangenter gör snabbval.
             when (code) {
                 AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER -> { overlay = true; true }
@@ -260,6 +274,17 @@ fun PlayerScreen(pip: Boolean) {
             seekVisible = true; delay(2800); seekVisible = false
         }
         if (seekVisible && !overlay && !r.live && !showNext) SeekOverlay(r.title, Modifier.align(Alignment.BottomCenter))
+        if (showDecode) Column(Modifier.align(Alignment.Center).widthIn(max = 620.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xF0141922)).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Bilden står still", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(Player.decodeIssue ?: "", fontSize = 15.sp, color = C.Text.copy(alpha = 0.85f))
+            Text("Det beror inte på internet – då stannar även ljudet. TV:n hinner inte packa upp bilden.", fontSize = 13.sp, color = C.Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hdAlt != null) PillButton("Spela i HD istället", { Actions.playMovie(hdAlt, hdAlt.ext, false) }, primary = true, focusRequester = decodeFr)
+                PillButton("Prova TV:ns avkodare", { Player.retryForceHw() }, primary = hdAlt == null, focusRequester = if (hdAlt == null) decodeFr else null)
+                PillButton("Fortsätt ändå", { Player.ignoreDecodeIssue() })
+            }
+        }
         if (showNext) NextEpisodeCard(r, nextFr, Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 40.dp)) { nextDismissed = true }
 
         Player.osd?.let { o ->

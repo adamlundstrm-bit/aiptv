@@ -89,6 +89,10 @@ object Player {
     private var retries = 0
     private var stall = 0
     private var lastTime = -1L
+    // Avkodning: upptäck att bilden står still medan ljudet går (TV:n hinner inte avkoda, t.ex. 4K HEVC).
+    var decodeIssue by mutableStateOf<String?>(null)
+    private var forceHw = false
+    private var lastShown = -1; private var lastAudio = -1; private var frozen = 0
     private var playStart = 0L
     private var startedAt = 0L
     private var lastSwitch = 0L
@@ -100,7 +104,7 @@ object Player {
 
     fun init(ctx: Context) {
         if (::vlc.isInitialized) return
-        vlc = LibVLC(ctx.applicationContext, arrayListOf("--http-reconnect", "--no-stats"))
+        vlc = LibVLC(ctx.applicationContext, arrayListOf("--http-reconnect", "--avcodec-threads=0"))
         mp = MediaPlayer(vlc)
         mp.setEventListener { e ->
             when (e.type) {
@@ -130,6 +134,7 @@ object Player {
         cdJob?.cancel(); countdown = 0
         req = r
         creditsMs = -1L
+        decodeIssue = null; forceHw = false
         if (r.next != null && !r.tmdbId.isNullOrBlank() && r.season > 0 && r.episode > 0) scope.launch {
             val c = se.aiptv.tv.data.IntroDb.creditsStart(r.tmdbId, r.season, r.episode)
             if (req === r && c != null) creditsMs = c
@@ -144,13 +149,18 @@ object Player {
     private fun start(startAt: Double) {
         val r = req ?: return
         started = false; stall = 0; lastTime = -1; reconnecting = false; userSub = false
+        lastShown = -1; lastAudio = -1; frozen = 0
         playStart = System.currentTimeMillis()
         subJobs.forEach { it.cancel() }; subJobs.clear()
         val url = r.urls.getOrNull(srcIdx) ?: r.urls.first()
         try {
             val m = Media(vlc, Uri.parse(url))
-            m.setHWDecoderEnabled(true, false)
-            m.addOption(":network-caching=" + if (r.live) Store.settings.liveCaching else 3000)
+            m.setHWDecoderEnabled(true, forceHw)
+            // Om TV:n ändå avkodar i mjukvara: hoppa över det tyngsta steget så att bilden hänger med bättre.
+            m.addOption(":avcodec-skiploopfilter=4")
+            m.addOption(":avcodec-hurry-up")
+            m.addOption(":avcodec-fast")
+            m.addOption(":network-caching=" + if (r.live) Store.settings.liveCaching else 5000)
             m.addOption(":http-user-agent=$USER_AGENT")
             m.addOption(":http-reconnect")
             if (startAt > 1) m.addOption(":start-time=" + String.format(java.util.Locale.US, "%.1f", startAt))
@@ -309,6 +319,7 @@ object Player {
                     }
                     continue
                 }
+                checkDecoding()
                 if (!r.live) continue
                 // Fryst bild i 15 s: anslut om.
                 if (mp.isPlaying) {
@@ -319,6 +330,38 @@ object Player {
             }
         }
     }
+
+    /** Ljudet går men inga nya bilder visas i ~9 s: TV:n hinner inte avkoda videon. */
+    private fun checkDecoding() {
+        if (decodeIssue != null || !mp.isPlaying) return
+        val st = try { mp.media?.stats } catch (_: Exception) { null } ?: return
+        val shown = st.displayedPictures; val audio = st.decodedAudio
+        if (lastShown >= 0 && shown <= lastShown + 1 && audio > lastAudio) {
+            if (++frozen >= 3) decodeIssue = describeDecode()
+        } else frozen = 0
+        lastShown = shown; lastAudio = audio
+    }
+
+    private fun describeDecode(): String {
+        val v = try { mp.currentVideoTrack } catch (_: Exception) { null }
+        val h = v?.height ?: 0; val w = v?.width ?: 0
+        val codec = (v?.codec ?: "").trim()
+        val q = if (h >= 2000) "4K" else if (h > 0) "${h}p" else "videon"
+        val mime = Decode.mimeOf(codec)
+        val ok = mime != null && w > 0 && Decode.supports(mime, w, h)
+        return if (!ok && mime != null) "TV:n saknar stöd för att visa $q i formatet ${codec.uppercase()}. Ljudet hinner med men bilden gör det inte."
+        else "Bilden hänger inte med – TV:n hinner inte avkoda $q (${codec.uppercase().ifBlank { "okänt format" }})."
+    }
+
+    /** Starta om på samma ställe och tvinga TV:ns inbyggda videoavkodare. */
+    fun retryForceHw() {
+        val r = req ?: return
+        forceHw = true; decodeIssue = null
+        val t = mp.time
+        start(if (t > 0) t / 1000.0 else r.startAt)
+    }
+
+    fun ignoreDecodeIssue() { decodeIssue = "" }
 
     private fun statFor(idx: Int): SrcStat? {
         val id = req?.streamIds?.getOrNull(idx) ?: return null
@@ -447,5 +490,32 @@ object Player {
         val s = (ms / 1000).coerceAtLeast(0)
         val h = s / 3600; val m = (s % 3600) / 60; val x = s % 60
         return if (h > 0) String.format("%d:%02d:%02d", h, m, x) else String.format("%d:%02d", m, x)
+    }
+}
+
+
+/** Vad TV:ns inbyggda videoavkodare klarar (via Android MediaCodecList). */
+object Decode {
+    fun mimeOf(codec: String): String? = when (codec.lowercase().trim()) {
+        "hevc", "h265", "hev1", "hvc1", "x265" -> "video/hevc"
+        "h264", "avc1", "avc", "x264" -> "video/avc"
+        "vp9", "vp09" -> "video/x-vnd.on2.vp9"
+        "av01", "av1" -> "video/av01"
+        "mpgv", "mp2v" -> "video/mpeg2"
+        else -> null
+    }
+
+    fun supports(mime: String, w: Int, h: Int): Boolean = try {
+        android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { ci ->
+            !ci.isEncoder && ci.supportedTypes.any { it.equals(mime, true) } &&
+                (ci.getCapabilitiesForType(mime).videoCapabilities?.isSizeSupported(w, h) ?: false)
+        }
+    } catch (_: Exception) { true }
+
+    /** Kort text till Inställningar: klarar TV:n 4K i HEVC? */
+    fun summary(): String {
+        fun yn(b: Boolean) = if (b) "ja" else "nej"
+        return "4K HEVC: " + yn(supports("video/hevc", 3840, 2160)) + " · 4K H.264: " + yn(supports("video/avc", 3840, 2160)) +
+            " · 4K AV1: " + yn(supports("video/av01", 3840, 2160))
     }
 }
