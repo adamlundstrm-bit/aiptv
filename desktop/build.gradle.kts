@@ -76,6 +76,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
     implementation("io.coil-kt.coil3:coil-svg:3.0.4")
+    // SVG-loggor (sportlagen): JSVG klarar CSS-klasser i <style>, som Skias egen SVG-läsare ritar svart.
+    implementation("com.github.weisj:jsvg:2.2.0")
     implementation("com.google.zxing:core:3.5.3")
     // VLC-motorn på datorn.
     implementation("uk.co.caprica:vlcj:4.8.3")

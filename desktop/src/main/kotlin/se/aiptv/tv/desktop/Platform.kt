@@ -37,6 +37,7 @@ object Images {
                             chain.proceed(if (r.url.host.endsWith("sportapi.ai") && key.isNotBlank()) r.newBuilder().header("X-Api-Key", key).build() else r)
                         }.build()
                     }))
+                    add(JsvgDecoder.Factory())
                     add(SvgDecoder.Factory())
                 }
                 .diskCache { DiskCache.Builder().directory(File(dir, "images").toOkioPath()).maxSizeBytes(600L * 1024 * 1024).build() }
