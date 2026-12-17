@@ -1,11 +1,13 @@
-# Bygger AIP TV och publicerar den som senaste release varje gång något skickas (push) till main.
-# Alla TV:ar med appen ser den nya versionen inom några timmar, eller direkt när appen startas.
-# Vill du skicka en ändring UTAN att den går ut: skriv [skip ci] i commit-meddelandet.
+# Bygger AIP TV och publicerar den som senaste release EN gång per natt (ca 03:00 svensk vintertid,
+# 04:00 sommartid) – men bara om något har ändrats på main sedan förra releasen.
+# Ändringar som skickas till main under dagen samlas alltså ihop och går ut i en enda uppdatering på natten.
+# Alla TV:ar med appen ser den nya versionen nästa gång appen startas (eller inom 3 timmar).
+# Behöver något ut direkt: fliken Actions → "Bygg och publicera AIP TV" → Run workflow.
 name: Bygg och publicera AIP TV
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: '0 2 * * *'   # 02:00 UTC
   workflow_dispatch:
 
 permissions:
@@ -16,10 +18,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Har main ändrats sedan förra releasen? Annars görs ingenting i natt.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Startad för hand – publicerar oavsett."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$prev" ] || ! git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
+            echo "Hittar ingen tidigare release – publicerar."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(git rev-parse "$prev^{commit}")" = "$(git rev-parse HEAD)" ]; then
+            echo "Inget nytt sedan $prev – ingen release i natt."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nytt sedan $prev:"; git log --no-merges --format='  %s' "$prev..HEAD"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -65,15 +100,28 @@ jobs:
             -PUPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json
           cp app/build/outputs/apk/release/app-release.apk aiptv.apk
 
+      - name: Samla ihop dagens ändringar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Alla commit-rubriker sedan förra releasen blir releasens beskrivning (dubbletter bort).
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then range="$prev..HEAD"; else range="-1"; fi
+          git log --no-merges --format='%s' $range | awk 'NF && !seen[$0]++' > "$RUNNER_TEMP/subjects.txt"
+          [ -s "$RUNNER_TEMP/subjects.txt" ] || git log -1 --format='%s' > "$RUNNER_TEMP/subjects.txt"
+          sed 's/^/- /' "$RUNNER_TEMP/subjects.txt" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
       - name: Skapa update.json
         env:
-          NOTES: ${{ github.event.head_commit.message }}
           N: ${{ github.run_number }}
           REPO: ${{ github.repository }}
         run: |
+          # På TV:n visas "Nytt: …" – ändringarna ihopslagna på en rad.
+          notes=$(sed ':a;N;$!ba;s/\n/ · /g' "$RUNNER_TEMP/subjects.txt")
           jq -n --argjson code $((100 + N)) --arg name "1.0.$N" \
                 --arg apk "https://github.com/$REPO/releases/download/v1.0.$N/aiptv.apk" \
-                --arg notes "$(echo "$NOTES" | head -1)" \
+                --arg notes "$notes" \
                 '{versionCode: $code, versionName: $name, apk: $apk, notes: $notes}' > update.json
           cat update.json
 
@@ -82,7 +130,7 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: AIP TV 1.0.${{ github.run_number }}
-          body: ${{ github.event.head_commit.message }}
+          body_path: ${{ runner.temp }}/notes.md
           make_latest: true
           files: |
             aiptv.apk
