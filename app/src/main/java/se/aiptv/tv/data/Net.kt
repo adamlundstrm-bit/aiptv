@@ -37,9 +37,24 @@ object Net {
             .followRedirects(true)
             .addInterceptor { chain ->
                 val r = chain.request()
-                chain.proceed(if (r.header("User-Agent") == null) r.newBuilder().header("User-Agent", USER_AGENT).build() else r)
+                // VLC-identitet bara mot IPTV-servern – sport-, film- och uppdateringstjänster får en vanlig app-identitet.
+                val ua = if (r.url.host in PUBLIC_HOSTS || PUBLIC_HOSTS.any { r.url.host.endsWith(".$it") }) APP_AGENT else USER_AGENT
+                chain.proceed(if (r.header("User-Agent") == null) r.newBuilder().header("User-Agent", ua).build() else r)
             }
             .build()
+    }
+
+    private val PUBLIC_HOSTS = setOf("api-sports.io", "themoviedb.org", "tmdb.org", "jolpi.ca", "imdb.com", "imdbws.com", "github.com", "githubusercontent.com")
+    private val APP_AGENT = "AIPTV/${se.aiptv.tv.BuildConfig.VERSION_NAME} (Android TV)"
+
+    /** Gör ett läsbart fel av ett nekat svar, med tjänstens eget meddelande om det finns. */
+    private fun httpError(code: Int, body: String): IOException {
+        val msg = try {
+            val j = org.json.JSONObject(body)
+            listOf("message", "status_message", "error").firstNotNullOfOrNull { k -> j.optString(k).takeIf { it.isNotBlank() } }
+                ?: j.optJSONObject("errors")?.let { e -> e.keys().asSequence().joinToString(", ") { e.optString(it) } }
+        } catch (_: Exception) { null }
+        return IOException("Servern svarade $code" + (msg?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""))
     }
 
     fun init(ctx: Context) {
@@ -50,7 +65,7 @@ object Net {
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
         client.newCall(b.build()).execute().use { r ->
-            if (!r.isSuccessful) throw IOException("Servern svarade ${r.code}")
+            if (!r.isSuccessful) throw httpError(r.code, try { r.body?.string()?.take(2000) ?: "" } catch (_: Exception) { "" })
             r.body?.string() ?: ""
         }
     }
