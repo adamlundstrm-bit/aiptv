@@ -1,0 +1,18 @@
+# Förkompileringsprofil (Baseline Profile): talar om för TV:n vilken kod som ska vara färdigöversatt
+# till maskinkod redan vid installation, så att appen startar och rullar snabbt från första sekunden
+# i stället för att "värmas upp" de första gångerna. Compose skickar med egna profiler; här läggs
+# appens egen kod och biblioteken som används vid start till.
+HSPLse/aiptv/tv/**->**(**)**
+Lse/aiptv/tv/**;
+HSPLcoil/**->**(**)**
+Lcoil/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLkotlinx/serialization/**->**(**)**
+Lkotlinx/serialization/**;
+HSPLkotlin/**->**(**)**
+Lkotlin/**;

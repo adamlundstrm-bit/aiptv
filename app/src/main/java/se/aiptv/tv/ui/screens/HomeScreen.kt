@@ -95,12 +95,14 @@ fun HomeScreen() {
     val d = Store.d
 
     if (live == null && vod == null) {
-        Placeholder(Library.error ?: "Laddar ditt bibliotek…", Modifier.padding(top = 140.dp))
+        // Medan förra gångens startsida läses in (några hundradels sekunder) visas bara bakgrunden – ingen blinkande text.
+        if (Library.error != null || HomeCache.done) Placeholder(Library.error ?: "Laddar ditt bibliotek…", Modifier.padding(top = 140.dp))
         return
     }
 
     // Toppkortet: roterar mellan det du håller på med och det som är populärt på streamingtjänsterna.
     val heroes = remember(vod, series, Discover.rows, Discover.trending, d.resume.size, Store.viewer.id) { buildHeroes(vod, series, d) }
+    HomeCache.heroHint = heroes.firstOrNull()?.backdrop
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val newVodList = remember(vod, HomeCache.newVod, Store.viewer.id) { if (full) Library.preferredVod(30) else HomeCache.newVod }
@@ -298,7 +300,9 @@ private fun buildHeroes(vod: VodLib?, ser: se.aiptv.tv.data.SeriesLib?, d: se.ai
     for ((k, r) in d.resume.entries.sortedByDescending { it.value.at }) {
         if (out.size >= 3) break
         if (k.startsWith("m")) vod?.byId?.get(k.drop(1).toIntOrNull() ?: -1)?.let { v ->
-            if (out.none { it.vod?.id == v.id }) out += HeroItem(MetaRepo.cleanTitle(v.name), v.year, "", null, "FORTSÄTT TITTA", v, null, v.tmdb, resumed = true)
+            // Bilden som sparades när filmen spelades (bakgrundsbilden) visas direkt, utan att vänta på filmfakta.
+            val bg = r.image.takeIf { it.isNotBlank() && it != v.logo }
+            if (out.none { it.vod?.id == v.id }) out += HeroItem(MetaRepo.cleanTitle(v.name), v.year, "", bg, "FORTSÄTT TITTA", v, null, v.tmdb, resumed = true)
         } else if (r.ref.startsWith("series:")) ser?.byId?.get(r.ref.substringAfter(':').toIntOrNull() ?: -1)?.let { sr ->
             if (out.none { it.series?.id == sr.id }) out += HeroItem(MetaRepo.cleanTitle(sr.name), sr.year, "", null, "FORTSÄTT TITTA", null, sr, sr.tmdb, resumed = true)
         }
@@ -331,9 +335,17 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
     fun go(delta: Int) { if (items.isNotEmpty()) { idx = ((idx + delta) % items.size + items.size) % items.size; manualAt = System.currentTimeMillis() } }
     val h = items.getOrNull(idx)
     var meta by remember(h) { mutableStateOf<Meta?>(null) }
-    LaunchedEffect(h) { h?.let { meta = MetaRepo.get(if (it.series != null) "tv" else "movie", it.title, it.year, it.tmdbId) } }
+    // Affischen används bara som reserv: vänta kort på den riktiga bakgrundsbilden (oftast sparad på TV:n)
+    // så att toppkortet inte först visar en uppförstorad affisch och sedan byter bild.
+    var metaTried by remember(h) { mutableStateOf(false) }
+    LaunchedEffect(h) {
+        launch { delay(700); metaTried = true }
+        h?.let { meta = MetaRepo.get(if (it.series != null) "tv" else "movie", it.title, it.year, it.tmdbId) }
+        metaTried = true
+    }
     Box(Modifier.fillMaxWidth().height(460.dp)) {
-        Crossfade(targetState = h?.backdrop ?: meta?.backdrop ?: h?.vod?.logo ?: h?.series?.cover, animationSpec = tween(700), label = "hero") { bg ->
+        val heroBg = h?.backdrop ?: meta?.backdrop ?: if (metaTried) h?.vod?.logo ?: h?.series?.cover else null
+        Crossfade(targetState = heroBg, animationSpec = tween(700), label = "hero") { bg ->
             if (bg != null) AsyncImage(bg, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f)))

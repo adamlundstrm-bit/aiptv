@@ -33,6 +33,9 @@ class App : Application(), coil.ImageLoaderFactory {
         CrashLog.install(this)
         Net.init(this)
         Store.init(this)
+        // Förra gångens startsida läses redan nu, parallellt med att fönstret skapas.
+        se.aiptv.tv.data.HomeCache.preload()
+        // VLC startas i bakgrunden (tidigare här, vilket fördröjde hela appstarten).
         Player.init(this)
         Actions.install(this)
     }

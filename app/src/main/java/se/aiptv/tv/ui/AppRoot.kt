@@ -97,6 +97,8 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
         // Hem visas direkt från förra gångens ögonblicksbild, och IMDb-betygen läses från disk.
         se.aiptv.tv.data.HomeCache.load()
         launch { Imdb.loadQuick() }
+        // Låt Hem ritas klart först (ett par bildrutor) innan det tunga biblioteket läses – då får startsidan hela TV:ns kraft.
+        if (se.aiptv.tv.data.HomeCache.vod != null) { androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { } }
         Library.loadAll()
         try { Xtream.accountInfo(account) } catch (_: Exception) {}
         launch { delay(15_000); Imdb.ensure() }   // efter biblioteket, så att TV:n inte gör allt på en gång
