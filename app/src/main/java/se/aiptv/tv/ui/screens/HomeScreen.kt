@@ -114,7 +114,9 @@ fun HomeScreen() {
     LaunchedEffect(vod, series) { if (Discover.rows.isEmpty() && (vod != null || series != null)) Discover.load() }
 
     // Rulla bara när något hamnar utanför skärmen (TV:ns egen rullning flyttar annars sidan vid varje knapp).
-    CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenNeeded) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val rowSpec = remember(density) { with(density) { RowAwareSpec(top = 150.dp.toPx(), bottom = 24.dp.toPx()) } }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
         // Står man i toppkortet rullar sidan alltid hela vägen upp, så att hela kortet syns.
         item { HeroCarousel(heroes, playFr, onFocus = {
@@ -411,16 +413,20 @@ private fun SportNowCard(b: se.aiptv.tv.data.Broadcast) {
 /** Minsta antal IMDb-röster för att en film ska räknas till topplistan. */
 private const val MIN_VOTES = 10_000
 
-/** Rullar listan bara så mycket som behövs för att det markerade ska synas helt – ingen hoppande sida. */
+/**
+ * Rullning på startsidan: det markerade hålls inom ett fönster som börjar en bit under menyraden,
+ * så att radens rubrik och hela affischen alltid syns. Redan inom fönstret: ingen rullning (inget hopp).
+ */
 @OptIn(ExperimentalFoundationApi::class)
-private val OnlyWhenNeeded = object : BringIntoViewSpec {
+private class RowAwareSpec(private val top: Float, private val bottom: Float) : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val end = offset + size
+        val maxEnd = containerSize - bottom
         return when {
-            offset >= 0f && end <= containerSize -> 0f       // syns redan helt: rulla inte
-            size > containerSize -> offset                  // större än skärmen: visa början
-            offset < 0f -> offset                           // ovanför: rulla upp precis lagom
-            else -> end - containerSize                     // nedanför: rulla ner precis lagom
+            offset >= top && end <= maxEnd -> 0f                    // syns redan bra: rulla inte
+            size > maxEnd - top -> offset - top                     // högre än fönstret: visa överkanten
+            offset < top -> offset - top                            // för högt upp: rulla så att rubriken syns
+            else -> end - maxEnd                                    // för långt ner: rulla upp lagom
         }
     }
 }
