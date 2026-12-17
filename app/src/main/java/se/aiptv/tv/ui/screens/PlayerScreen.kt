@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.player.PlayRequest
 import android.view.KeyEvent as AKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -127,6 +128,13 @@ fun PlayerScreen(pip: Boolean) {
     val now = System.currentTimeMillis()
     val curProg = if (r.timeshift) null else epg.firstOrNull { it.start <= now && now < it.end }
 
+    // "Nästa avsnitt": visas när eftertexterna börjar (TheIntroDB) eller 60 s före slutet.
+    var nextDismissed by remember(r) { mutableStateOf(false) }
+    val showNext = r.next != null && !r.live && !nextDismissed && Player.lengthMs > 0 &&
+        Player.displayTime >= Player.nextPromptAt && Player.msg != Msg.Countdown && Player.msg != Msg.Finished
+    val nextFr = remember { FocusRequester() }
+    LaunchedEffect(showNext) { if (showNext) { overlay = false; panel = Panel.None; delay(120); try { nextFr.requestFocus() } catch (_: Exception) {} } }
+
     // Dölj kontrollerna efter 5 s utan knapptryck.
     LaunchedEffect(lastKey, overlay, panel) {
         if (overlay && panel == Panel.None && Player.msg != Msg.Countdown) {
@@ -169,6 +177,7 @@ fun PlayerScreen(pip: Boolean) {
 
     BackHandler(enabled = true) {
         when {
+            showNext -> nextDismissed = true
             panel != Panel.None -> panel = Panel.None
             overlay && Player.msg == Msg.None -> overlay = false
             else -> { Player.stop(); Nav.pop() }
@@ -195,7 +204,7 @@ fun PlayerScreen(pip: Boolean) {
                 digits = (digits + (code - AKeyEvent.KEYCODE_0)).takeLast(4); digitSeq++
                 Player.showOsd("Kanal ${digits}_"); return@onPreviewKeyEvent true
             }
-            if (overlay || panel != Panel.None) return@onPreviewKeyEvent false
+            if (overlay || panel != Panel.None || showNext) return@onPreviewKeyEvent false
             // Kontrollerna är dolda: piltangenter gör snabbval.
             when (code) {
                 AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER -> { overlay = true; true }
@@ -233,7 +242,8 @@ fun PlayerScreen(pip: Boolean) {
             if (Player.seekAt == 0L) return@LaunchedEffect
             seekVisible = true; delay(2800); seekVisible = false
         }
-        if (seekVisible && !overlay && !r.live) SeekOverlay(r.title, Modifier.align(Alignment.BottomCenter))
+        if (seekVisible && !overlay && !r.live && !showNext) SeekOverlay(r.title, Modifier.align(Alignment.BottomCenter))
+        if (showNext) NextEpisodeCard(r, nextFr, Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 40.dp)) { nextDismissed = true }
 
         Player.osd?.let { o ->
             Text(o, Modifier.align(Alignment.TopCenter).padding(top = 40.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xD9141922)).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -397,6 +407,30 @@ private fun SeekOverlay(title: String, modifier: Modifier) {
             SeekTrack(if (len > 0) t.toFloat() / len else 0f, Modifier.weight(1f))
             Spacer(Modifier.width(16.dp))
             Text(if (len > 0) "−" + Player.fmt(len - t) else "", fontSize = 15.sp, color = C.Muted)
+        }
+    }
+}
+
+
+/**
+ * Rutan "Nästa avsnitt" (som Netflix). Är eftertexternas tid känd och "spela nästa automatiskt" på,
+ * startar nästa avsnitt själv efter 10 s. Bakåt eller "Se eftertexterna" stänger rutan.
+ */
+@Composable
+private fun NextEpisodeCard(r: PlayRequest, fr: FocusRequester, modifier: Modifier, onDismiss: () -> Unit) {
+    val auto = Player.creditsMs > 0 && Store.settings.autoNext
+    var left by remember(r) { mutableIntStateOf(10) }
+    if (auto) LaunchedEffect(r) {
+        while (left > 0) { delay(1000); left-- }
+        Player.playNextNow()
+    }
+    Column(modifier.widthIn(max = 440.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0141922)).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("NÄSTA AVSNITT", fontSize = 11.sp, color = C.Muted, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        if (r.nextLabel.isNotBlank()) Text(r.nextLabel, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(if (auto) "▶ Spela nästa ($left)" else "▶ Spela nästa avsnitt", { Player.playNextNow() }, primary = true, focusRequester = fr)
+            PillButton("Se eftertexterna", onDismiss)
         }
     }
 }

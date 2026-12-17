@@ -44,7 +44,7 @@ object Net {
             .build()
     }
 
-    private val PUBLIC_HOSTS = setOf("api-sports.io", "themoviedb.org", "tmdb.org", "jolpi.ca", "sportapi.ai", "imdb.com", "imdbws.com", "github.com", "githubusercontent.com")
+    private val PUBLIC_HOSTS = setOf("api-sports.io", "themoviedb.org", "tmdb.org", "jolpi.ca", "sportapi.ai", "theintrodb.org", "imdb.com", "imdbws.com", "github.com", "githubusercontent.com")
     private val APP_AGENT = "AIPTV/${se.aiptv.tv.BuildConfig.VERSION_NAME} (Android TV)"
 
     /** Gör ett läsbart fel av ett nekat svar, med tjänstens eget meddelande om det finns. */

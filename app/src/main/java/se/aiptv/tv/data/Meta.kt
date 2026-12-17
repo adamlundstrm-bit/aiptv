@@ -17,6 +17,7 @@ class Meta(
     val title: String, val overview: String, val backdrop: String?, val poster: String?, val year: String,
     val runtime: String, val genres: String, val cast: List<CastMember>, val director: String,
     val imdbId: String?, val trailer: String?, val tmdbRating: Float,
+    val tmdbId: String? = null,
 )
 
 /** Betyg från IMDb (laddas ner som fil en gång i veckan) + beskrivning, bilder och skådespelare från TMDB. */
@@ -109,6 +110,7 @@ object MetaRepo {
             backdrop = img(j.optString("backdrop_path"), "w1280"), poster = img(j.optString("poster_path"), "w500"),
             year = date.take(4), runtime = runtime, genres = genres, cast = cast, director = director,
             imdbId = imdb, trailer = trailer, tmdbRating = j.optDouble("vote_average", 0.0).toFloat(),
+            tmdbId = j.optInt("id").takeIf { it > 0 }?.toString(),
         )
     }
 }

@@ -71,15 +71,18 @@ object Actions {
         openPlayer?.invoke()
     }
 
-    fun playEpisode(s: Series, eps: List<Episode>, idx: Int, image: String? = null) {
+    fun playEpisode(s: Series, eps: List<Episode>, idx: Int, image: String? = null, tmdbId: String? = null) {
         val a = Store.account ?: return
         val e = eps[idx]
+        val n = eps.getOrNull(idx + 1)
         val r = Store.d.resume["e${e.id}"]
         Player.play(PlayRequest(
             kind = "series", title = s.name, sub = "S${e.season}E${e.num}" + if (e.title.isNotBlank()) " · ${e.title}" else "",
             urls = listOf(Xtream.episodeUrl(a, e.id, e.ext)), startAt = r?.t ?: 0.0, rkey = "e${e.id}", subKey = "s${s.id}",
             image = e.image ?: image ?: s.cover, favKey = s.id.toString(), favType = "series",
-            next = if (idx + 1 < eps.size) ({ playEpisode(s, eps, idx + 1, image) }) else null,
+            next = if (n != null) ({ playEpisode(s, eps, idx + 1, image, tmdbId) }) else null,
+            tmdbId = tmdbId ?: s.tmdb, season = e.season.toIntOrNull() ?: 0, episode = e.num,
+            nextLabel = n?.let { "S${it.season}E${it.num}" + if (it.title.isNotBlank()) " · ${it.title}" else "" } ?: "",
         ))
         addHist("series", s.id.toString())
         openPlayer?.invoke()

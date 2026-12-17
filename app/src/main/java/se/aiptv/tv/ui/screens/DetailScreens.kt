@@ -203,7 +203,7 @@ fun SeriesDetailScreen(s: Series) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val ce = all.getOrNull(contIdx)
                         if (ce != null) PillButton((if (lastIdx < 0) "Spela " else "Fortsätt ") + "S${ce.season}E${ce.num}",
-                            { Actions.playEpisode(s, all, contIdx, meta?.backdrop) }, primary = true, focusRequester = fr,
+                            { Actions.playEpisode(s, all, contIdx, meta?.backdrop, meta?.tmdbId) }, primary = true, focusRequester = fr,
                             leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
                         else Text(if (eps == null) "Hämtar avsnitt…" else "Inga avsnitt hittades.", color = C.Muted)
                         PillButton(if (fav) "★ Favorit" else "☆ Favorit", { Toast.show(if (Actions.toggleFav("series", s.id.toString())) "Tillagd i favoriter" else "Borttagen från favoriter") })
@@ -220,7 +220,7 @@ fun SeriesDetailScreen(s: Series) {
             val inSeason = all.withIndex().filter { it.value.season == season }
             items(inSeason, key = { it.value.id }) { (idx, e) ->
                 val r = d.resume["e${e.id}"]
-                Focusable(onClick = { Actions.playEpisode(s, all, idx, meta?.backdrop) }, modifier = Modifier.padding(horizontal = 40.dp, vertical = 3.dp).fillMaxWidth(),
+                Focusable(onClick = { Actions.playEpisode(s, all, idx, meta?.backdrop, meta?.tmdbId) }, modifier = Modifier.padding(horizontal = 40.dp, vertical = 3.dp).fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp), scale = 1.02f, focusedBg = C.Panel2) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(150.dp, 84.dp).clip(RoundedCornerShape(8.dp)).background(C.Panel2)) {

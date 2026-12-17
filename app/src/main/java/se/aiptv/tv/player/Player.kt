@@ -41,6 +41,11 @@ class PlayRequest(
     val timeshift: Boolean = false,   // catch-up: inspelad sändning
     val favKey: String = "",
     val favType: String = "",
+    // För "Nästa avsnitt"-rutan: seriens TMDB-id och avsnittets nummer (eftertexternas tid hämtas från TheIntroDB).
+    val tmdbId: String? = null,
+    val season: Int = 0,
+    val episode: Int = 0,
+    val nextLabel: String = "",
 ) { val live get() = kind == "live" && !timeshift }
 
 enum class Msg { None, Loading, Info, Error, Countdown, Finished }
@@ -69,6 +74,16 @@ object Player {
     /** Anropas av appen för att spara "fortsätt titta". */
     var onProgress: ((PlayRequest, Double, Double) -> Unit)? = null
     var onEnded: ((PlayRequest) -> Unit)? = null
+
+    /** När eftertexterna börjar (ms) enligt TheIntroDB, -1 om okänt. */
+    var creditsMs by mutableLongStateOf(-1L); private set
+
+    /** När "Nästa avsnitt"-rutan ska visas: vid eftertexterna om de är kända, annars 60 s före slutet. */
+    val nextPromptAt: Long get() {
+        val len = lengthMs
+        if (creditsMs > 0 && (len <= 0 || creditsMs < len)) return creditsMs
+        return if (len > 10 * 60_000L) len - 60_000L else Long.MAX_VALUE
+    }
 
     private var started = false
     private var retries = 0
@@ -114,6 +129,11 @@ object Player {
         saveProgress(true)
         cdJob?.cancel(); countdown = 0
         req = r
+        creditsMs = -1L
+        if (r.next != null && !r.tmdbId.isNullOrBlank() && r.season > 0 && r.episode > 0) scope.launch {
+            val c = se.aiptv.tv.data.IntroDb.creditsStart(r.tmdbId, r.season, r.episode)
+            if (req === r && c != null) creditsMs = c
+        }
         srcIdx = 0; retries = 0; reconnecting = false
         timeMs = 0; lengthMs = 0; paused = false
         setMsg(Msg.Loading, "Laddar…")
