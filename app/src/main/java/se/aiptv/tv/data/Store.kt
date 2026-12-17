@@ -18,7 +18,7 @@ import java.io.File
 data class Account(val id: String, val name: String, val server: String, val user: String, val pass: String)
 
 @Serializable
-data class Viewer(val id: String, var name: String, var kids: Boolean = false, var color: Int = 0)
+data class Viewer(val id: String, var name: String, var kids: Boolean = false, var color: Int = 0, var icon: String = "")
 
 @Serializable
 data class Resume(val t: Double, val d: Double, val at: Long, val title: String = "", val image: String = "", val ref: String = "")
@@ -136,6 +136,24 @@ object Store {
     }
 
     fun touch() { rev++; scheduleSave() }
+
+    /** Byt aktiv profil. Ritar om allt (även ikonen uppe till höger) och sparar direkt. */
+    fun switchViewer(id: String) {
+        if (state.viewers.none { it.id == id }) return
+        edit { activeViewer = id }
+    }
+
+    /** Ta bort en profil och allt den sparat (favoriter, fortsätt titta, historik …). Den aktiva profilen kan inte tas bort. */
+    fun removeViewer(id: String) {
+        if (state.viewers.size <= 1 || id == state.activeViewer) return
+        edit {
+            viewers.removeAll { it.id == id }
+            data.keys.removeAll { it.startsWith("$id@") }
+        }
+    }
+
+    /** Första färgen som ingen annan profil använder (annars nästa i ordningen). */
+    fun freeColor(): Int = (0 until 6).firstOrNull { c -> state.viewers.none { it.color % 6 == c } } ?: state.viewers.size
 
     private fun scheduleSave() {
         saveJob?.cancel()

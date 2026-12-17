@@ -31,7 +31,8 @@ Siffror       gå till kanalnummer      Undertext-knapp  undertextmeny
 Håll in OK på en kanal i listorna = välj källa
 
 AUTOMATISKA UPPDATERINGAR (GitHub)
-Varje gång du skickar en ändring till GitHub bygger GitHub appen och lägger ut den.
+Varje natt (ca 03:00) bygger GitHub appen och lägger ut den – men bara om något har
+ändrats på main sedan förra gången. Allt som skickas under dagen går ut i en enda uppdatering.
 Alla TV:ar visar "Uppdatering körs" nästa gång appen startas (eller inom 3 timmar)
 och installerar den nya versionen själva. Versionsnumret sköts automatiskt.
 
@@ -48,7 +49,7 @@ Engångsinställning:
    https://github.com/DITT-NAMN/aiptv/releases/latest/download/aiptv.apk
 
 Obs: en version som körts från Android Studio (Run) är en testversion och uppdaterar sig inte.
-Vill du pusha utan att skicka ut en uppdatering: skriv [skip ci] i commit-meddelandet.
+Behöver en ändring ut direkt: fliken Actions → "Bygg och publicera AIP TV" → Run workflow.
 
 OM NÅGOT KRÅNGLAR
 Kopiera texten i Android Studios Build-fönster och skicka till Claude.

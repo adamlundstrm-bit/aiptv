@@ -52,16 +52,17 @@ object Library {
 
     fun clear() { live = null; vod = null; series = null; error = null }
 
-    suspend fun loadAll(force: Boolean = false) = mutex.withLock {
+    /** quick = använd det som finns på TV:n även om det är äldre än en vecka (nytt hämtas sedan i bakgrunden). */
+    suspend fun loadAll(force: Boolean = false, quick: Boolean = false) = mutex.withLock {
         val a = Store.account ?: return@withLock
         loading = true
         error = null
         try {
             // En lista i taget: kanalerna blir klara först och TV:n behöver inte hålla allt i minnet samtidigt.
             withContext(Dispatchers.Default) {
-                loadLive(a, force)
-                loadVod(a, force)
-                loadSeries(a, force)
+                loadLive(a, force, quick)
+                loadVod(a, force, quick)
+                loadSeries(a, force, quick)
                 // Register som bara behövs senare byggs nu i bakgrunden, efter att startsidan visats.
                 vod?.let { v -> v.byTitle; v.uhd; v.topRated }
             }
@@ -78,25 +79,25 @@ object Library {
         loadLive(a, false)
     }
 
-    private suspend fun loadLive(a: Account, force: Boolean) {
-        val cats = Xtream.categories(a, "live", force)
-        val streams = Xtream.live(a, force)
+    private suspend fun loadLive(a: Account, force: Boolean, quick: Boolean = false) {
+        val cats = Xtream.categories(a, "live", force, quick)
+        val streams = Xtream.live(a, force, quick)
         val chans = Dedupe.group(streams, Store.settings.mergeDupes)
         countCats(cats, chans.map { it.cats })
         live = LiveLib(sortCats(cats), chans.distinctBy { it.key })
         migrateLive(live!!)
     }
 
-    private suspend fun loadVod(a: Account, force: Boolean) {
-        val cats = Xtream.categories(a, "vod", force)
-        val items = Xtream.vod(a, force)
+    private suspend fun loadVod(a: Account, force: Boolean, quick: Boolean) {
+        val cats = Xtream.categories(a, "vod", force, quick)
+        val items = Xtream.vod(a, force, quick)
         countCats(cats, items.map { it.cats })
         vod = VodLib(sortCats(cats), items)
     }
 
-    private suspend fun loadSeries(a: Account, force: Boolean) {
-        val cats = Xtream.categories(a, "series", force)
-        val items = Xtream.series(a, force)
+    private suspend fun loadSeries(a: Account, force: Boolean, quick: Boolean) {
+        val cats = Xtream.categories(a, "series", force, quick)
+        val items = Xtream.series(a, force, quick)
         countCats(cats, items.map { it.cats })
         series = SeriesLib(sortCats(cats), items)
     }
@@ -166,8 +167,17 @@ object Library {
     fun isUhd(v: Vod): Boolean = UHD.containsMatchIn(v.name) || v.cats.any { c -> vod?.catById?.get(c)?.let { UHD.containsMatchIn(it.name) } == true }
 
     /** Språkprefix från titeln ("SE - …", "[SCA] …") eller från kategorin ("SE | Filmer"). */
-    private fun langOf(name: String, cats: List<String>, byId: Map<String, Category>?): String =
-        Category("", name).prefix.takeIf { it.isNotBlank() } ?: cats.firstNotNullOfOrNull { byId?.get(it)?.prefix?.takeIf { p -> p.isNotBlank() } } ?: ""
+    private fun langOf(name: String, cats: List<String>, byId: Map<String, Category>?): String {
+        val fromName = Category("", name).prefix
+        if (fromName.isNotBlank() && fromName !in QUALITY_PREFIX) return fromName
+        val cs = cats.mapNotNull { byId?.get(it) }
+        cs.firstNotNullOfOrNull { c -> c.prefix.takeIf { it.isNotBlank() && it !in QUALITY_PREFIX } }?.let { return it }
+        // Kategorier som börjar med kvaliteten ("4K-SE", "UHD | SWEDEN", "VOD 4K SE"): leta upp språket längre in i namnet.
+        cs.firstNotNullOfOrNull { c -> LANG_TOKEN.find(Dedupe.normSup(c.name))?.groupValues?.get(1)?.uppercase()?.let { Category.alias(it) } }?.let { return it }
+        return fromName
+    }
+    private val QUALITY_PREFIX = setOf("UHD", "FHD", "HD", "SD", "VOD", "MOVIE", "MOVIES", "FILM", "FILMER", "HEVC", "HDR")
+    private val LANG_TOKEN = Regex("(?<![A-Za-z])(SE|SWE|SWEDEN|SVERIGE|SVENSKA?|SCA|SCANDINAVIA|NORDIC|NORDEN|NO|NORGE|DK|DANMARK|FI|SUOMI)(?![A-Za-z])", RegexOption.IGNORE_CASE)
     fun vodLang(v: Vod) = langOf(v.name, v.cats, vod?.catById)
     fun seriesLang(s: Series) = langOf(s.name, s.cats, series?.catById)
 
@@ -186,6 +196,17 @@ object Library {
     }
 
     fun versionLabel(v: Vod): String = vodLang(v).ifBlank { "Okänt språk" } + " · " + if (isUhd(v)) "4K" else "HD"
+
+    /** Kategorin filmen ligger i hos leverantören, t.ex. "SE-4K" eller "SE | Filmer". Tom om den saknas. */
+    fun vodCatName(v: Vod): String = v.cats.firstNotNullOfOrNull { vod?.catById?.get(it)?.name }?.let { Dedupe.normSup(it).trim().replace(Regex("\\s+"), " ") } ?: ""
+
+    /** Namnet på källan i väljaren: leverantörens kategori, med 4K/HD tillagt om kategorin inte redan säger det. */
+    fun sourceLabel(v: Vod): String {
+        val cat = vodCatName(v)
+        if (cat.isBlank()) return versionLabel(v)
+        return if (UHD.containsMatchIn(cat) || Regex("(?<![A-Za-z])(FHD|HD|SD)(?![A-Za-z])", RegexOption.IGNORE_CASE).containsMatchIn(cat)) cat
+        else cat + " · " + if (isUhd(v)) "4K" else "HD"
+    }
 
     fun vodAllowed(v: Vod): Boolean = vod?.let { allowed(v.cats, it.cats) } ?: true
 

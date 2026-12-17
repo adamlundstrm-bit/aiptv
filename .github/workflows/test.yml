@@ -1,10 +1,11 @@
-# Kör testerna på pull requests och andra grenar än main – publicerar ingenting.
+# Kör testerna på pull requests och när något hamnar på main – publicerar ingenting.
+# Själva releasen (release.yml, nattlig) kör samma tester igen innan den publicerar.
 name: Tester
 
 on:
   pull_request:
   push:
-    branches-ignore: [main]
+    branches: [main]
 
 jobs:
   test:

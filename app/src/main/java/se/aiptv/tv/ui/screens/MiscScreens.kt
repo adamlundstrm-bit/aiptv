@@ -89,6 +89,9 @@ import se.aiptv.tv.ui.components.PosterCard
 import se.aiptv.tv.ui.components.RowTitle
 import se.aiptv.tv.ui.components.WideCard
 import se.aiptv.tv.ui.viewerColor
+import se.aiptv.tv.ui.ProfileAvatar
+import se.aiptv.tv.ui.ProfileIcons
+import androidx.activity.compose.BackHandler
 
 // ---------------------------------------------------------------------------------------------
 // Textfält som fungerar med TV:ns skärmtangentbord.
@@ -277,66 +280,147 @@ fun LoginScreen(first: Boolean) {
 
 // ---------------------------------------------------------------------------------------------
 // Vem tittar? Profiler, med PIN för att lämna barnprofilen.
+// OK = byt profil. Håll in OK (eller "Hantera profiler") = ändra namn, bild, färg, barnprofil eller ta bort.
 // ---------------------------------------------------------------------------------------------
 @Composable
 fun WhoScreen(onDone: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val rev = Store.rev
     var askPinFor by remember { mutableStateOf<Viewer?>(null) }
     var pin by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
-    var newKids by remember { mutableStateOf(false) }
+    var manage by remember { mutableStateOf(false) }
+    // Profilen som redigeras: null = ingen, id "" = ny profil.
+    var editId by remember { mutableStateOf<String?>(null) }
+    var eName by remember { mutableStateOf("") }
+    var eKids by remember { mutableStateOf(false) }
+    var eColor by remember { mutableStateOf(0) }
+    var eIcon by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
     val fr = remember { FocusRequester() }
-    LaunchedEffect(askPinFor, editing) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
+    LaunchedEffect(askPinFor, editId, manage) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
+
+    // Från en barnprofil med PIN-kod går det inte att ändra profiler (då kunde barnen göra sig själva vuxna).
+    val locked = Store.viewer.kids && Store.settings.pin.isNotBlank()
+
+    fun switchTo(v: Viewer) {
+        val changed = v.id != Store.viewer.id
+        Store.switchViewer(v.id)
+        if (changed) {
+            // Ny profil = ny startsida, precis som när appen startar.
+            Nav.tab = se.aiptv.tv.ui.Tab.Home
+            se.aiptv.tv.ui.components.FocusMemory.tabLast = null
+            Toast.show("Hej ${v.name}!")
+        }
+        onDone()
+    }
 
     fun choose(v: Viewer) {
         val cur = Store.viewer
         if (cur.kids && !v.kids && Store.settings.pin.isNotBlank() && v.id != cur.id) { askPinFor = v; pin = ""; return }
-        Store.edit { activeViewer = v.id }
-        onDone()
+        switchTo(v)
+    }
+
+    fun startEdit(v: Viewer?) {
+        if (locked) { Toast.show("Byt till en vuxenprofil för att ändra profiler"); return }
+        editId = v?.id ?: ""
+        eName = v?.name ?: ""; eKids = v?.kids ?: false; eColor = v?.color ?: Store.freeColor(); eIcon = v?.icon ?: ""
+    }
+
+    fun save() {
+        val name = eName.trim()
+        if (name.isBlank()) { Toast.show("Skriv ett namn"); return }
+        val id = editId ?: return
+        Store.edit {
+            if (id.isEmpty()) viewers.add(Viewer("v" + System.currentTimeMillis().toString(36), name, eKids, eColor, eIcon))
+            else {
+                val i = viewers.indexOfFirst { it.id == id }
+                if (i >= 0) viewers[i] = viewers[i].copy(name = name, kids = eKids, color = eColor, icon = eIcon)
+            }
+        }
+        Toast.show(if (id.isEmpty()) "$name tillagd" else "$name sparad")
+        editId = null
+    }
+
+    BackHandler(enabled = editId != null || askPinFor != null || manage) {
+        when {
+            confirmDelete -> confirmDelete = false
+            editId != null -> editId = null
+            askPinFor != null -> askPinFor = null
+            else -> manage = false
+        }
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(26.dp)) {
-            Text("Vem tittar?", style = MaterialTheme.typography.displayLarge.copy(fontSize = 38.sp))
+            Text(when { editId == "" -> "Ny profil"; editId != null -> "Ändra profil"; manage -> "Hantera profiler"; else -> "Vem tittar?" },
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 38.sp))
             when {
                 askPinFor != null -> Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TvTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(6) }, "PIN-kod för att lämna barnprofilen", password = true, number = true, fr = fr)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PillButton("OK", {
-                            if (pin == Store.settings.pin) { val v = askPinFor!!; askPinFor = null; Store.edit { activeViewer = v.id }; onDone() }
+                            if (pin == Store.settings.pin) { val v = askPinFor!!; askPinFor = null; switchTo(v) }
                             else Toast.show("Fel PIN-kod")
                         }, primary = true)
                         PillButton("Avbryt", { askPinFor = null })
                     }
                 }
-                editing -> Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvTextField(newName, { newName = it.take(20) }, "Namn", fr = fr)
-                    Chip(if (newKids) "✓ Barnprofil (döljer vuxenkategorier)" else "Barnprofil (döljer vuxenkategorier)", newKids, { newKids = !newKids })
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PillButton("Lägg till", {
-                            if (newName.isNotBlank()) Store.edit { viewers.add(Viewer("v" + System.currentTimeMillis().toString(36), newName.trim(), newKids, viewers.size)) }
-                            editing = false; newName = ""; newKids = false
-                        }, primary = true)
-                        PillButton("Avbryt", { editing = false })
+                editId != null -> Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ProfileAvatar(eName.ifBlank { "?" }, eColor, eIcon, 120.dp)
+                        Spacer(Modifier.height(10.dp))
+                        Text(eName.ifBlank { " " }, fontWeight = FontWeight.SemiBold)
+                        if (eKids) Text("Barn", fontSize = 12.sp, color = C.Muted)
                     }
-                    Text("Sätt en PIN-kod under Inställningar för att barnen inte ska kunna byta profil själva.", fontSize = 12.sp, color = C.Faint)
+                    Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TvTextField(eName, { eName = it.take(20) }, "Namn", fr = fr)
+                        Text("Bild", fontSize = 12.sp, color = C.Muted)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
+                            items(ProfileIcons) { ic ->
+                                Focusable(onClick = { eIcon = ic }, shape = CircleShape, scale = 1.15f) {
+                                    Box(Modifier.size(44.dp).then(if (ic == eIcon) Modifier.border(2.dp, C.Text, CircleShape) else Modifier)) {
+                                        ProfileAvatar(eName.ifBlank { "?" }, eColor, ic, 44.dp)
+                                    }
+                                }
+                            }
+                        }
+                        Text("Färg", fontSize = 12.sp, color = C.Muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(4.dp)) {
+                            (0 until 6).forEach { c ->
+                                Focusable(onClick = { eColor = c }, shape = CircleShape, scale = 1.15f) {
+                                    Box(Modifier.size(36.dp).background(viewerColor(c)).then(if (c == eColor % 6) Modifier.border(3.dp, C.Text, CircleShape) else Modifier),
+                                        contentAlignment = Alignment.Center) { if (c == eColor % 6) Text("✓", fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                        }
+                        Chip(if (eKids) "✓ Barnprofil (döljer vuxenkategorier)" else "Barnprofil (döljer vuxenkategorier)", eKids, { eKids = !eKids })
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PillButton(if (editId == "") "Lägg till" else "Spara", { save() }, primary = true)
+                            PillButton("Avbryt", { editId = null })
+                            val canDelete = editId != "" && editId != Store.viewer.id && Store.state.viewers.size > 1
+                            if (canDelete) PillButton("Ta bort profil", { confirmDelete = true })
+                        }
+                        if (editId == Store.viewer.id && Store.state.viewers.size > 1) Text("Byt till en annan profil för att ta bort den här.", fontSize = 12.sp, color = C.Faint)
+                        if (eKids && Store.settings.pin.isBlank()) Text("Sätt en PIN-kod under Inställningar för att barnen inte ska kunna byta profil själva.", fontSize = 12.sp, color = C.Faint)
+                    }
                 }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     Store.state.viewers.forEachIndexed { i, v ->
+                        val active = v.id == Store.viewer.id
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Focusable(onClick = { choose(v) }, shape = CircleShape, scale = 1.1f, focusRequester = if (v.id == Store.viewer.id) fr else null,
-                                onLongClick = { if (Store.state.viewers.size > 1 && v.id != Store.viewer.id) { Store.edit { viewers.removeAll { it.id == v.id } }; Toast.show("${v.name} borttagen") } }) {
-                                Box(Modifier.size(104.dp).background(viewerColor(v.color)), contentAlignment = Alignment.Center) {
-                                    Text(v.name.take(1).uppercase(), fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                            Focusable(onClick = { if (manage) startEdit(v) else choose(v) }, shape = CircleShape, scale = 1.1f, focusRequester = if (active) fr else null,
+                                onLongClick = { startEdit(v) }) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    ProfileAvatar(v.name, v.color, v.icon, 104.dp)
+                                    if (manage) Box(Modifier.size(104.dp).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Text("✎", fontSize = 36.sp) }
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
-                            Text(v.name, fontWeight = FontWeight.SemiBold)
-                            if (v.kids) Text("Barn", fontSize = 12.sp, color = C.Muted)
+                            Text(v.name, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold, color = if (active) C.Text else C.Muted)
+                            Text(listOfNotNull(if (active && !manage) "Tittar nu" else null, if (v.kids) "Barn" else null).joinToString(" · ").ifEmpty { " " },
+                                fontSize = 12.sp, color = C.Muted)
                         }
-                        if (i == Store.state.viewers.lastIndex) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Focusable(onClick = { editing = true }, shape = CircleShape, scale = 1.1f) {
+                        if (i == Store.state.viewers.lastIndex && !locked) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Focusable(onClick = { startEdit(null) }, shape = CircleShape, scale = 1.1f) {
                                 Box(Modifier.size(104.dp).background(C.Glass), contentAlignment = Alignment.Center) { Text("+", fontSize = 44.sp, color = C.Muted) }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -345,8 +429,21 @@ fun WhoScreen(onDone: () -> Unit) {
                     }
                 }
             }
-            if (!editing && askPinFor == null) Text("Håll in OK på en profil för att ta bort den.", fontSize = 12.sp, color = C.Faint)
+            if (editId == null && askPinFor == null && !locked) {
+                if (manage) PillButton("Klar", { manage = false }, primary = true)
+                else PillButton("Hantera profiler", { manage = true })
+            }
         }
+    }
+
+    if (confirmDelete) {
+        val v = Store.state.viewers.firstOrNull { it.id == editId }
+        if (v == null) confirmDelete = false
+        else se.aiptv.tv.ui.ConfirmDialog(
+            title = "Ta bort ${v.name}?", text = "Profilens favoriter, Fortsätt titta och historik försvinner.", yes = "Ta bort", no = "Avbryt",
+            onYes = { confirmDelete = false; editId = null; Store.removeViewer(v.id); Toast.show("${v.name} borttagen") },
+            onNo = { confirmDelete = false },
+        )
     }
 }
 
