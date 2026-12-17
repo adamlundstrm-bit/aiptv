@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.widthIn
@@ -70,20 +71,25 @@ fun SportScreen() {
     val addFr = remember { FocusRequester() }
     DisposableEffect(Unit) { TopBarDown.target = addFr; onDispose { if (TopBarDown.target === addFr) TopBarDown.target = null } }
 
-    Column(Modifier.fillMaxSize().padding(top = 92.dp)) {
-        Column(Modifier.padding(start = 48.dp, end = 48.dp, bottom = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Sport", style = MaterialTheme.typography.headlineLarge)
-                Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxSize().padding(top = if (Ui.phone) 64.dp else 92.dp)) {
+        Column(Modifier.padding(start = Ui.edge, end = Ui.edge, bottom = 14.dp)) {
+            val buttons: @Composable () -> Unit = {
                 PillButton("+ Följ lag, serie eller sport", { Nav.push(Route.AddFollow) }, primary = follows.isEmpty(), focusRequester = addFr)
                 PillButton(if (spoiler) "Spoilerfritt: på" else "Spoilerfritt: av", { Store.edit { settings.spoilerFree = !settings.spoilerFree } })
                 PillButton(if (Store.settings.sportSweOnly) "Kanaler: Sverige" else "Kanaler: alla länder", { Store.edit { settings.sportSweOnly = !settings.sportSweOnly } })
                 PillButton("Sök i guiden", { scope.launch { Sports.refreshBroadcasts(force = true); Toast.show("Programguiden är genomsökt") } })
             }
+            // Mobil: knapparna under rubriken och bryts till nya rader.
+            if (Ui.phone) se.aiptv.tv.ui.components.ButtonRow(buttons)
+            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Sport", style = MaterialTheme.typography.headlineLarge)
+                Spacer(Modifier.weight(1f))
+                buttons()
+            }
             if (Sports.epgStatus.isNotBlank()) Text(Sports.epgStatus, color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             if (spoiler) Text("Spoilerfritt läge: resultat, tabeller och ställningar är dolda.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Ui.edge, end = Ui.edge, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         if (follows.isEmpty()) item {
             Placeholder("Du följer inget ännu. Välj till exempel Luleå Hockey, Formel 1, längdskidor eller Vinterstudion – appen letar upp sändningarna i programguiden åt dig.")
         }

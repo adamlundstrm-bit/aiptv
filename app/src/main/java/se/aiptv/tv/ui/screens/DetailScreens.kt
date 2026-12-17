@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import se.aiptv.tv.data.Library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import se.aiptv.tv.ui.components.ButtonRow
+import se.aiptv.tv.ui.components.PhoneBack
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
@@ -91,7 +94,7 @@ private fun MetaLine(meta: Meta?, year: String, extra: String = "") {
 private fun CastRow(cast: List<CastMember>) {
     if (cast.isEmpty()) return
     RowTitle("Skådespelare", Modifier.padding(top = 4.dp))
-    LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         items(cast) { c ->
             Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Focusable(onClick = {}, shape = RoundedCornerShape(50), scale = 1.08f) { Avatar(initials(c.name), c.photo, 84.dp) }
@@ -133,10 +136,10 @@ fun MovieDetailScreen(v: Vod) {
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Backdrop(meta?.backdrop ?: i?.optJSONArray("backdrop_path")?.optString(0)?.ifBlank { null } ?: v.logo)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 60.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (Ui.phone) 56.dp else 60.dp, bottom = 40.dp)) {
             item {
-                Column(Modifier.padding(horizontal = 48.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(meta?.title?.ifBlank { null } ?: MetaRepo.cleanTitle(v.name), style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.padding(horizontal = Ui.edge).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(meta?.title?.ifBlank { null } ?: MetaRepo.cleanTitle(v.name), style = MaterialTheme.typography.displayLarge.copy(fontSize = if (Ui.phone) 28.sp else 44.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     MetaLine(meta, v.year, if ("m${v.id}" in Store.d.watched) "✓ Sedd" else "")
                     if (plot.isNotBlank()) Text(plot, style = MaterialTheme.typography.bodyLarge, color = C.Text.copy(alpha = 0.88f), maxLines = 5, overflow = TextOverflow.Ellipsis)
                     val director = meta?.director?.ifBlank { null } ?: i?.optString("director")
@@ -145,7 +148,7 @@ fun MovieDetailScreen(v: Vod) {
                     Spacer(Modifier.height(4.dp))
                     if (versions.size > 1) Text("Finns i ${versions.size} källor: " + versions.joinToString("  ·  ") { Library.sourceLabel(it) },
                         fontSize = 13.sp, color = C.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ButtonRow {
                         if (resumed != null) {
                             val cr = Store.d.resume["m${resumed.id}"]!!
                             PillButton("Fortsätt från " + se.aiptv.tv.player.Player.fmt((cr.t * 1000).toLong()) + if (versions.size > 1) " · " + Library.sourceLabel(resumed) else "",
@@ -162,6 +165,7 @@ fun MovieDetailScreen(v: Vod) {
             }
             item { CastRow(meta?.cast.orEmpty()) }
         }
+        PhoneBack(Modifier.align(Alignment.TopStart))
         pickFromStart?.let { fs ->
             SourcePicker(versions, meta?.title?.ifBlank { null } ?: MetaRepo.cleanTitle(v.name), fs,
                 onPick = { x -> pickFromStart = null; Actions.playMovie(x, extOf(x), fs, meta?.backdrop) }, onDismiss = { pickFromStart = null })
@@ -174,7 +178,7 @@ fun MovieDetailScreen(v: Vod) {
 fun SourcePicker(versions: List<Vod>, title: String, fromStart: Boolean, onPick: (Vod) -> Unit, onDismiss: () -> Unit) {
     val fr = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.widthIn(min = 420.dp, max = 560.dp).clip(RoundedCornerShape(20.dp)).background(C.Panel).padding(28.dp),
+        Column(Modifier.widthIn(min = if (Ui.phone) 0.dp else 420.dp, max = 560.dp).padding(horizontal = if (Ui.phone) 12.dp else 0.dp).clip(RoundedCornerShape(20.dp)).background(C.Panel).padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Välj källa", style = MaterialTheme.typography.headlineMedium)
             Text(title, color = C.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -245,14 +249,14 @@ fun SeriesDetailScreen(s: Series) {
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Backdrop(meta?.backdrop ?: s.cover)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 60.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (Ui.phone) 56.dp else 60.dp, bottom = 40.dp)) {
             item {
-                Column(Modifier.padding(horizontal = 48.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(meta?.title?.ifBlank { null } ?: MetaRepo.cleanTitle(s.name), style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.padding(horizontal = Ui.edge).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(meta?.title?.ifBlank { null } ?: MetaRepo.cleanTitle(s.name), style = MaterialTheme.typography.displayLarge.copy(fontSize = if (Ui.phone) 28.sp else 44.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     MetaLine(meta, s.year, if (seasons.isNotEmpty() && meta?.runtime.isNullOrBlank()) "${seasons.size} säsong" + (if (seasons.size > 1) "er" else "") else "")
                     val plot = meta?.overview?.ifBlank { null } ?: plotX
                     if (plot.isNotBlank()) Text(plot, style = MaterialTheme.typography.bodyLarge, color = C.Text.copy(alpha = 0.88f), maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ButtonRow {
                         val ce = all.getOrNull(contIdx)
                         if (ce != null) PillButton((if (lastIdx < 0) "Spela " else "Fortsätt ") + "S${ce.season}E${ce.num}",
                             { Actions.playEpisode(s, all, contIdx, meta?.backdrop, meta?.tmdbId) }, primary = true, focusRequester = fr,
@@ -264,7 +268,7 @@ fun SeriesDetailScreen(s: Series) {
                 Spacer(Modifier.height(18.dp))
             }
             if (seasons.size > 1) item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(seasons) { se -> Chip("Säsong $se", se == season, { season = se }) }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -272,10 +276,10 @@ fun SeriesDetailScreen(s: Series) {
             val inSeason = all.withIndex().filter { it.value.season == season }
             items(inSeason, key = { it.value.id }) { (idx, e) ->
                 val r = d.resume["e${e.id}"]
-                Focusable(onClick = { Actions.playEpisode(s, all, idx, meta?.backdrop, meta?.tmdbId) }, modifier = Modifier.padding(horizontal = 40.dp, vertical = 3.dp).fillMaxWidth(),
+                Focusable(onClick = { Actions.playEpisode(s, all, idx, meta?.backdrop, meta?.tmdbId) }, modifier = Modifier.padding(horizontal = if (Ui.phone) 8.dp else 40.dp, vertical = 3.dp).fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp), scale = 1.02f, focusedBg = C.Panel2) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(150.dp, 84.dp).clip(RoundedCornerShape(8.dp)).background(C.Panel2)) {
+                        Box(Modifier.size(if (Ui.phone) 112.dp else 150.dp, if (Ui.phone) 63.dp else 84.dp).clip(RoundedCornerShape(8.dp)).background(C.Panel2)) {
                             val img = e.image ?: meta?.backdrop
                             if (img != null) AsyncImage(img, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             if (r != null) ProgressBar((r.t / r.d).toFloat(), Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp))
@@ -294,5 +298,6 @@ fun SeriesDetailScreen(s: Series) {
             }
             item { Spacer(Modifier.height(16.dp)); CastRow(meta?.cast.orEmpty()) }
         }
+        PhoneBack(Modifier.align(Alignment.TopStart))
     }
 }

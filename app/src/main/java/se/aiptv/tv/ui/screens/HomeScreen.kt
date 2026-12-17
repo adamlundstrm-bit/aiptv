@@ -1,5 +1,6 @@
 package se.aiptv.tv.ui.screens
 
+import se.aiptv.tv.ui.Ui
 import se.aiptv.tv.data.HomeCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -55,6 +56,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -138,7 +141,7 @@ fun HomeScreen() {
             .distinctBy { (it.channel?.key ?: "") + it.title }.take(20) else emptyList()
         if (sportNow.isNotEmpty() || sportLater.isNotEmpty()) item {
             RowTitle(if (sportNow.isNotEmpty()) "Sport just nu" else "Sport senare idag")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(sportNow.ifEmpty { sportLater }) { b -> SportNowCard(b) }
             }
             Spacer(Modifier.height(18.dp))
@@ -148,7 +151,7 @@ fun HomeScreen() {
         val resumes = d.resume.entries.sortedByDescending { it.value.at }.take(20)
         if (resumes.isNotEmpty()) item {
             RowTitle("Fortsätt titta")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(resumes, key = { it.key }) { (k, r) ->
                     WideCard(MetaRepo.cleanTitle(r.title).ifBlank { r.title }, r.image.ifBlank { null }, onClick = {
                         val (type, id) = r.ref.split(":").let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
@@ -166,7 +169,7 @@ fun HomeScreen() {
         val upcoming = Sports.visible().filter { it.end > System.currentTimeMillis() }.take(15)
         if (upcoming.isNotEmpty()) item {
             RowTitle("Dina lag och serier")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(upcoming) { b ->
                     WideCard(b.title, b.channel?.logo, onClick = { if (b.channel != null && b.liveNow) Actions.playChannel(b.channel) else Nav.tab = se.aiptv.tv.ui.Tab.Sport },
                         subtitle = whenText(b.start) + " · " + b.channelName, badge = if (b.liveNow) "LIVE" else null, imageFit = ContentScale.Fit,
@@ -182,7 +185,7 @@ fun HomeScreen() {
         listOf("Favoritkanaler" to favCh, "Senast sedda kanaler" to recentCh).forEach { (title, list) ->
             if (list.isNotEmpty()) item {
                 RowTitle(title)
-                LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                     items(list, key = { it.key }) { ch ->
                         WideCard(ch.name, ch.logo, onClick = { Actions.playChannel(ch) }, width = 180.dp, imageFit = ContentScale.Fit,
                             onLongClick = { Nav.push(Route.Sources(ch)) })
@@ -195,7 +198,7 @@ fun HomeScreen() {
         val newVod = newVodList
         if (newVod.isNotEmpty()) item {
             RowTitle("Nya filmer")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(newVod, key = { it.id }) { v ->
                     PosterCard(v.name, v.logo, { Nav.push(Route.MovieDetail(v)) }, subtitle = v.year, watched = "m${v.id}" in d.watched,
                         progress = d.resume["m${v.id}"]?.let { (it.t / it.d).toFloat() })
@@ -207,12 +210,12 @@ fun HomeScreen() {
         // Populärt på streamingtjänsterna – bara det som finns i ditt bibliotek.
         Discover.rows.forEach { (p, list) ->
             item {
-                Row(Modifier.padding(start = 48.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(start = Ui.edge, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(p.name, Modifier.clip(RoundedCornerShape(6.dp)).background(Color(p.color)).padding(horizontal = 8.dp, vertical = 3.dp),
                         color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                     Text("  Populärt just nu", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
                 }
-                LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                     items(list.withIndex().toList(), key = { it.value.tmdbId.toString() + "/" + it.index }) { (i, x) ->
                         PosterCard(x.title, x.poster ?: x.vod?.logo ?: x.series?.cover, {
                             x.vod?.let { v -> Nav.push(Route.MovieDetail(v)) } ?: x.series?.let { sr -> Nav.push(Route.SeriesDetail(sr)) }
@@ -227,7 +230,7 @@ fun HomeScreen() {
         // Nyheter i 4K
         if (uhdList.isNotEmpty()) item {
             RowTitle("Nyheter i 4K")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(uhdList, key = { it.id }) { v ->
                     PosterCard(MetaRepo.cleanTitle(v.name).ifBlank { v.name }, v.logo, { Nav.push(Route.MovieDetail(v)) }, subtitle = v.year, badge = "4K",
                         progress = d.resume["m${v.id}"]?.let { (it.t / it.d).toFloat() })
@@ -239,12 +242,12 @@ fun HomeScreen() {
         // IMDb topplista genom tiderna – bara filmer du har. Endast titlar med minst 10 000 IMDb-röster
         // tas med, så att filmer med ett fåtal omdömen aldrig hamnar här. Saknas IMDb-betyget visas inte titeln.
         if (imdbTop.size >= 3) item {
-            Row(Modifier.padding(start = 48.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = Ui.edge, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("IMDb", Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFF5C518)).padding(horizontal = 7.dp, vertical = 2.dp),
                     color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                 Text("  Topplistan genom tiderna", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp))
             }
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(imdbTop.withIndex().toList(), key = { "t" + it.value.first.tmdbId }) { (i, p) ->
                     val (x, r) = p
                     PosterCard(x.title, x.poster ?: x.vod?.logo, { x.vod?.let { v -> Nav.push(Route.MovieDetail(v)) } },
@@ -258,7 +261,7 @@ fun HomeScreen() {
         val newSeries = newSeriesList
         if (newSeries.isNotEmpty()) item {
             RowTitle("Nya serier")
-            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(Ui.gap)) {
                 items(newSeries, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(Route.SeriesDetail(s)) }, subtitle = s.year) }
             }
         }
@@ -348,7 +351,12 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
         h?.let { meta = MetaRepo.get(if (it.series != null) "tv" else "movie", it.title, it.year, it.tmdbId) }
         metaTried = true
     }
-    Box(Modifier.fillMaxWidth().height(460.dp)) {
+    val phone = Ui.phone
+    // Mobil: svep i sidled byter titel i toppkortet.
+    Box(Modifier.fillMaxWidth().height(if (phone) 440.dp else 460.dp).then(if (phone && items.size > 1) Modifier.pointerInput(items.size) {
+        var dx = 0f
+        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onHorizontalDrag = { _, d -> dx += d }, onDragEnd = { if (kotlin.math.abs(dx) > 80f) go(if (dx < 0) 1 else -1) })
+    } else Modifier)) {
         val heroBg = h?.backdrop ?: meta?.backdrop ?: if (metaTried) h?.vod?.logo ?: h?.series?.cover else null
         Crossfade(targetState = heroBg, animationSpec = tween(700), label = "hero") { bg ->
             if (bg != null) AsyncImage(bg, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize())
@@ -356,16 +364,16 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF207080B), Color(0xB307080B), Color.Transparent), endX = 1300f)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg), startY = 520f)))
         if (h == null) { Placeholder("Laddar…", Modifier.align(Alignment.Center)); return@Box }
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 24.dp).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(start = Ui.edge, end = if (phone) Ui.edge else 0.dp, bottom = if (phone) 30.dp else 24.dp).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(listOfNotNull(h.label, meta?.genres?.split(", ")?.firstOrNull()?.uppercase(), h.year.ifBlank { null }).joinToString(" · "),
                 color = C.Accent, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-            Text(meta?.title?.ifBlank { null } ?: h.title, style = MaterialTheme.typography.displayLarge.copy(fontSize = 40.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(meta?.title?.ifBlank { null } ?: h.title, style = MaterialTheme.typography.displayLarge.copy(fontSize = if (phone) 28.sp else 40.sp), maxLines = if (phone) 2 else 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Imdb.rating(meta?.imdbId)?.let { (r, v) -> ImdbBadge(r, v) }
                 meta?.runtime?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Muted, fontSize = 13.sp) }
             }
             (meta?.overview?.ifBlank { null } ?: h.overview.ifBlank { null })?.let {
-                Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(it, style = if (phone) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = C.Text.copy(alpha = 0.85f), maxLines = if (phone) 2 else 3, overflow = TextOverflow.Ellipsis)
             }
             // "Ner" från menyraden går till toppkortets knapp (bara när knappen finns på skärmen).
             DisposableEffect(playFr) { TopBarDown.target = playFr; onDispose { if (TopBarDown.target === playFr) TopBarDown.target = null } }
@@ -384,7 +392,7 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
                     PillButton(if (h.resumed) "Fortsätt" else "Visa serien", { Nav.push(Route.SeriesDetail(sr)) }, primary = true, focusRequester = playFr,
                         leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
                 }
-                meta?.trailer?.let { key ->
+                if (!phone) meta?.trailer?.let { key ->
                     PillButton("Trailer", {
                         val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$key"))
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -394,7 +402,13 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
             }
         }
         // Bläddra själv med ‹ och ›, plus prickar som visar var man är.
-        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 22.dp)
+        // Mobil: bara prickarna, centrerat under knapparna (man sveper i stället för att trycka ‹ ›).
+        if (items.size > 1 && phone) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items.indices.forEach { i ->
+                Box(Modifier.size(if (i == idx) 16.dp else 6.dp, 6.dp).clip(RoundedCornerShape(3.dp)).background(if (i == idx) C.Text else Color(0x55FFFFFF)))
+            }
+        }
+        if (items.size > 1 && !phone) Row(Modifier.align(Alignment.BottomEnd).padding(end = Ui.edge, bottom = 22.dp)
             .onFocusChanged { if (it.hasFocus) { paused = true; onFocus() } else paused = false },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("‹", { go(-1) })
@@ -411,7 +425,7 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
 private fun SportNowCard(b: se.aiptv.tv.data.Broadcast) {
     val follow = Store.d.follows.firstOrNull { it.id == b.followId }
     Focusable(onClick = { if (b.channel != null && b.liveNow) Actions.playChannel(b.channel) else if (b.channel != null) Toast.show("Börjar ${whenText(b.start)} på ${b.channel.name}") },
-        modifier = Modifier.width(260.dp).height(146.dp), shape = RoundedCornerShape(14.dp)) {
+        modifier = if (Ui.phone) Modifier.width(220.dp).height(124.dp) else Modifier.width(260.dp).height(146.dp), shape = RoundedCornerShape(14.dp)) {
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(
             if (b.liveNow) listOf(Color(0xFF5A1018), Color(0xFF1B1D2A)) else listOf(Color(0xFF1E2B45), Color(0xFF151A24)))))
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {

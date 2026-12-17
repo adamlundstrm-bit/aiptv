@@ -2,6 +2,10 @@ package se.aiptv.tv
 
 import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import se.aiptv.tv.ui.LocalPhone
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Rational
@@ -27,7 +31,12 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Actions.openPlayer = { Nav.push(Route.Player) }
         handleIntent(intent)
-        setContent { AipTheme { AppRoot(inPip = { inPip }, exit = { finish() }) } }
+        // Mobil = pekskärm utan TV-läge och liten skärm. Då används mobillayouten (meny längst ner, stående läge).
+        val phone = !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) && resources.configuration.smallestScreenWidthDp < 600
+        if (phone) enableEdgeToEdge()
+        setContent {
+            AipTheme { CompositionLocalProvider(LocalPhone provides phone) { AppRoot(inPip = { inPip }, exit = { finish() }) } }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

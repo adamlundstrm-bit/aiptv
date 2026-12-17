@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,7 +81,7 @@ fun UpdateScreen() {
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(560.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).background(C.Accent).alpha(if (st is UpdState.Failed) 1f else pulse), contentAlignment = Alignment.Center) {
                 Text("AIP", color = C.AccentText, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp)
             }
