@@ -124,9 +124,9 @@ fun AddFollowScreen() {
                 }
                 Text("Appen letar efter ordet i alla programtitlar i guiden. Flera ord? Lägg till en bevakning per ord.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
-            item { Spacer(Modifier.height(6.dp)); Text("Lag – hockey", style = MaterialTheme.typography.headlineMedium) }
+            item { Spacer(Modifier.height(6.dp)); Text("Lag – hockey (SHL, NHL, SDHL, Liiga)", style = MaterialTheme.typography.headlineMedium) }
             if (!Sports.hasKey) item {
-                Text("Lägg in en gratis sport-nyckel (API-Sports) under Inställningar → Logga in med mobilen för att få lag, matcher och tabeller.", color = C.Bad, fontSize = 13.sp)
+                Text("Lägg in en gratis sport-nyckel (sportapi.ai) under Inställningar → Logga in med mobilen för att få lag, matcher och tabeller.", color = C.Bad, fontSize = 13.sp)
             } else {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

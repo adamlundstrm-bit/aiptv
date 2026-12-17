@@ -37,14 +37,15 @@ class F1Weekend(val round: Int, val name: String, val circuit: String, val place
 }
 class DriverRow(val pos: Int, val name: String, val team: String, val points: String)
 
-class LeaguePreset(val name: String, val country: String, val sport: String)
+class LeaguePreset(val name: String, val slug: String, val sport: String)
 
 object Sports {
     // Ligor som kan följas via sport-API:t (hockey).
     val leaguePresets = listOf(
-        LeaguePreset("SHL", "Sweden", "hockey"),
-        LeaguePreset("HockeyAllsvenskan", "Sweden", "hockey"),
-        LeaguePreset("NHL", "USA", "hockey"),
+        LeaguePreset("SHL", "shl", "hockey"),
+        LeaguePreset("NHL", "nhl", "hockey"),
+        LeaguePreset("SDHL", "sdhl", "hockey"),
+        LeaguePreset("Liiga", "liiga", "hockey"),
     )
 
     // Motorsport och annat som följs via programguiden (ingen nyckel behövs).
@@ -88,23 +89,24 @@ object Sports {
         return v
     }
 
-    // ---------- Hockey via API-Sports ----------
+    // ---------- Hockey via SportAPI.ai (https://sportapi.ai/docs) ----------
     val hasKey get() = Store.settings.sports.isNotBlank()
+    private const val SPORTAPI = "https://sportapi.ai/api/hockey"
 
     /**
-     * Gratisnivån hos API-Sports ger ca 100 anrop per dag och nyckel – och den inbyggda nyckeln delas av
-     * alla TV:ar. Därför sparas varje svar på disk i 3 timmar, och vid fel (t.ex. slut på anrop) används
-     * senast sparade svar.
+     * Gratisnivån ger 1 000 anrop per dag och nyckel, och den inbyggda nyckeln delas av alla TV:ar.
+     * Därför sparas varje svar på disk (ligor 7 dagar, övrigt 2 timmar) och vid fel används senast sparade svar.
      */
     private suspend fun hockey(path: String): JSONObject {
         if (!hasKey) throw IOException("Ingen sport-nyckel – lägg in den under Inställningar")
-        val f = File(File(Net.cacheDir, "sport").apply { mkdirs() }, path.replace(Regex("[^A-Za-z0-9]"), "_") + ".json")
-        val ttl = if (path.startsWith("/leagues")) 7 * 86_400_000L else 3 * 3_600_000L
+        val f = File(File(Net.cacheDir, "sport2").apply { mkdirs() }, path.replace(Regex("[^A-Za-z0-9]"), "_") + ".json")
+        val ttl = if (path.startsWith("/leagues/") && !path.endsWith("/games")) 7 * 86_400_000L else 2 * 3_600_000L
         if (f.exists() && System.currentTimeMillis() - f.lastModified() < ttl) {
             try { return JSONObject(f.readText()) } catch (_: Exception) {}
         }
         return try {
-            val j = hockeyLive(path)
+            val j = Net.obj(SPORTAPI + path, mapOf("X-Api-Key" to Store.settings.sports, "Accept" to "application/json"))
+            (j.opt("error") ?: j.opt("errors"))?.let { e -> if (e is String && e.isNotBlank()) throw IOException(e) }
             try { f.writeText(j.toString()) } catch (_: Exception) {}
             j
         } catch (e: Exception) {
@@ -112,65 +114,81 @@ object Sports {
         }
     }
 
-    private suspend fun hockeyLive(path: String): JSONObject {
-        val j = Net.obj("https://v1.hockey.api-sports.io$path", mapOf("x-apisports-key" to Store.settings.sports))
-        val err = j.opt("errors")
-        val msg = when (err) {
-            is JSONObject -> err.keys().asSequence().joinToString(", ") { err.optString(it) }
-            is org.json.JSONArray -> if (err.length() > 0) err.join(", ") else ""
-            else -> ""
-        }
-        if (msg.isNotBlank()) throw IOException(msg)
-        return j
+    class LeagueRef(val id: Int, val name: String, val season: Int, val logo: String?, val slug: String = "")
+
+    /** "2026-27" -> 2026. Säsong saknas: hösten räknas som ny säsong. */
+    private fun seasonStart(s: String?): Int = s?.take(4)?.toIntOrNull() ?: run {
+        val c = java.util.Calendar.getInstance()
+        val y = c.get(java.util.Calendar.YEAR); if (c.get(java.util.Calendar.MONTH) >= 7) y else y - 1
     }
+    private fun seasonStr(start: Int) = "$start-${((start + 1) % 100).toString().padStart(2, '0')}"
 
-    class LeagueRef(val id: Int, val name: String, val season: Int, val logo: String?)
+    private fun logoOf(o: JSONObject?): String? =
+        o?.let { listOf("logo_url", "logo", "image").firstNotNullOfOrNull { k -> it.optString(k).takeIf { v -> v.isNotBlank() && v != "null" } } }
 
-    suspend fun league(p: LeaguePreset): LeagueRef = memo("league:${p.name}", 24 * 3_600_000L) {
-        val j = hockey("/leagues?name=${URLEncoder.encode(p.name, "UTF-8")}&country=${URLEncoder.encode(p.country, "UTF-8")}")
-        val r = j.optJSONArray("response")?.optJSONObject(0) ?: throw IOException("Hittade inte ligan ${p.name}")
-        val seasons = r.optJSONArray("seasons")
-        var season = 0
-        if (seasons != null) for (i in 0 until seasons.length()) {
-            val s = seasons.optJSONObject(i) ?: continue
-            if (s.optBoolean("current")) season = s.optInt("season")
-            if (season == 0 && i == seasons.length() - 1) season = s.optInt("season")
+    suspend fun league(p: LeaguePreset): LeagueRef = memo("league:${p.slug}", 24 * 3_600_000L) {
+        val j = hockey("/leagues/${p.slug}")
+        val d = j.optJSONObject("data") ?: j
+        var cur = d.optString("current_season").takeIf { it.isNotBlank() && it != "null" }
+        if (cur == null) d.optJSONArray("seasons")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i)
+                val name = o?.optString("season")?.ifBlank { o.optString("name") } ?: arr.optString(i)
+                if (o?.optBoolean("current") == true || i == arr.length() - 1) cur = name
+                if (o?.optBoolean("current") == true) break
+            }
         }
-        LeagueRef(r.optInt("id"), r.optString("name"), season, r.optString("logo").ifBlank { null })
+        LeagueRef(d.optInt("id"), d.optString("name").ifBlank { p.name }, seasonStart(cur), logoOf(d), p.slug)
     }
 
     suspend fun standings(leagueId: Int, season: Int): List<StandingRow> = memo("st:$leagueId:$season", 3_600_000L) {
-        val j = hockey("/standings?league=$leagueId&season=$season")
-        val groups = j.optJSONArray("response")?.optJSONArray(0) ?: return@memo emptyList<StandingRow>()
-        (0 until groups.length()).mapNotNull { i ->
-            val o = groups.optJSONObject(i) ?: return@mapNotNull null
+        val j = hockey("/standings/$leagueId?season=${seasonStr(season)}")
+        val groups = j.optJSONArray("data") ?: return@memo emptyList<StandingRow>()
+        // Flera grupper (t.ex. NHL:s divisioner): visa den största, för SHL finns bara en.
+        var table: org.json.JSONArray? = null
+        for (i in 0 until groups.length()) {
+            val t = groups.optJSONObject(i)?.optJSONArray("table") ?: continue
+            if (table == null || t.length() > table.length()) table = t
+        }
+        val rows = table ?: return@memo emptyList<StandingRow>()
+        (0 until rows.length()).mapNotNull { i ->
+            val o = rows.optJSONObject(i) ?: return@mapNotNull null
             val t = o.optJSONObject("team")
-            val g = o.optJSONObject("games")
-            val gf = o.optJSONObject("goals")
-            StandingRow(
-                o.optInt("position"), t?.optString("name") ?: "?", t?.optInt("id") ?: 0, t?.optString("logo"),
-                g?.optInt("played") ?: 0, g?.optJSONObject("win")?.optInt("total") ?: 0, g?.optJSONObject("lose")?.optInt("total") ?: 0,
-                (gf?.optInt("for") ?: 0) - (gf?.optInt("against") ?: 0), o.optInt("points"), o.optString("form").takeIf { it != "null" } ?: "",
-            )
+            val name = t?.optString("name")?.ifBlank { null } ?: o.optString("team").ifBlank { "?" }
+            val won = o.optInt("won") + o.optInt("ot_won") + o.optInt("so_won")
+            val lost = o.optInt("lost") + o.optInt("ot_lost") + o.optInt("so_lost")
+            val form = listOf("last10", "streak").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() && it != "null" } } ?: ""
+            StandingRow(o.optInt("position", i + 1), name, t?.optInt("id") ?: o.optInt("team_id"), logoOf(t),
+                o.optInt("played"), won, lost, o.optInt("goal_diff", o.optInt("goals_for") - o.optInt("goals_against")), o.optInt("points"), form)
         }.sortedBy { it.pos }
     }
 
-    suspend fun fixtures(teamId: Int, season: Int): List<Fixture> = memo("fx:$teamId:$season", 3 * 3_600_000L) {
-        val j = hockey("/games?team=$teamId&season=$season")
-        val arr = j.optJSONArray("response") ?: return@memo emptyList<Fixture>()
-        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
-        (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val start = try { iso.parse(o.optString("date"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null
-            val teams = o.optJSONObject("teams")
-            val sc = o.optJSONObject("scores")
-            Fixture(
-                o.optString("id"), start, teams?.optJSONObject("home")?.optString("name") ?: "?", teams?.optJSONObject("away")?.optString("name") ?: "?",
-                teams?.optJSONObject("home")?.optString("logo"), teams?.optJSONObject("away")?.optString("logo"),
-                o.optJSONObject("status")?.optString("short") ?: "", sc?.opt("home")?.toString()?.toIntOrNull(), sc?.opt("away")?.toString()?.toIntOrNull(),
-                o.optJSONObject("league")?.optString("name") ?: "",
-            )
-        }.sortedBy { it.start }
+    private fun parseStart(v: Any?): Long? = when (v) {
+        is Number -> v.toLong().let { if (it < 10_000_000_000L) it * 1000 else it }
+        is String -> listOf("yyyy-MM-dd'T'HH:mm:ssXXX", "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mmXXX", "yyyy-MM-dd HH:mm:ss")
+            .firstNotNullOfOrNull { f -> try { SimpleDateFormat(f, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(v)?.time } catch (_: Exception) { null } }
+        else -> null
+    }
+
+    private fun gameOf(o: JSONObject): Fixture? {
+        val start = parseStart(o.opt("start") ?: o.opt("date")) ?: return null
+        val h = o.optJSONObject("home"); val a = o.optJSONObject("away")
+        val st = o.optString("status").lowercase()
+        val status = when {
+            o.optBoolean("live") || st.contains("live") || st.contains("progress") -> "LIVE"
+            st.contains("finish") || st.contains("final") || st.contains("ended") || st == "ft" -> "FT"
+            else -> "NS"
+        }
+        fun score(t: JSONObject?) = t?.opt("score")?.toString()?.toIntOrNull()
+        val league = o.optJSONObject("league")?.optString("name") ?: o.optString("league")
+        return Fixture(o.optString("id"), start, h?.optString("name") ?: "?", a?.optString("name") ?: "?", logoOf(h), logoOf(a),
+            status, if (status == "NS") null else score(h), if (status == "NS") null else score(a), league)
+    }
+
+    suspend fun fixtures(teamId: Int, season: Int): List<Fixture> = memo("fx:$teamId:$season", 2 * 3_600_000L) {
+        val j = hockey("/teams/$teamId/games?season=${seasonStr(season)}&limit=200")
+        val arr = j.optJSONArray("data") ?: return@memo emptyList<Fixture>()
+        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { gameOf(it) } }.sortedBy { it.start }
     }
 
     /** Sökord för ett lag: hela namnet och ortsnamnet ("Luleå Hockey" -> "Luleå Hockey", "Luleå"). */

@@ -292,7 +292,7 @@ object PhoneLogin {
             ${f("Lösenord", "pass", "", "password", if (a != null) "(oförändrat om tomt)" else "")}
             <h2>Valfria nycklar</h2>
             ${f("TMDB-nyckel (affischer och skådespelare)", "tmdb", st.tmdbKey)}
-            ${f("Sport-nyckel (API-Sports)", "sports", st.sportsKey)}
+            ${f("Sport-nyckel (sportapi.ai)", "sports", st.sportsKey)}
             <button type="submit">Skicka till TV:n</button>
             </form>""")
     }

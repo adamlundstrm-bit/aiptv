@@ -464,7 +464,7 @@ fun SettingsScreen() {
                     PillButton("Töm cache", { Net.clearCache(); Library.clear(); scope.launch { Library.loadAll() } })
                 }
                 Text("AIP TV ${BuildConfig.VERSION_NAME}" + if (!Updater.enabled) " · testversion från Android Studio, uppdateras inte automatiskt" else "", fontSize = 12.sp, color = C.Faint)
-                Text("IMDb-betyg: data från IMDb, för personligt bruk. Beskrivningar och bilder: TMDB. F1: Jolpica. Hockey: API-Sports.", fontSize = 11.sp, color = C.Faint)
+                Text("IMDb-betyg: data från IMDb, för personligt bruk. Beskrivningar och bilder: TMDB. F1: Jolpica. Hockey: SportAPI.ai.", fontSize = 11.sp, color = C.Faint)
             }
         }
     }
