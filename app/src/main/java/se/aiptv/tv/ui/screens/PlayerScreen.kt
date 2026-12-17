@@ -202,8 +202,8 @@ fun PlayerScreen(pip: Boolean) {
                 // Live: upp/ner byter kanal direkt (som en vanlig TV), vänster öppnar kanallistan man kom ifrån.
                 AKeyEvent.KEYCODE_DPAD_UP -> { if (r.live) zap(-1) else overlay = true; true }
                 AKeyEvent.KEYCODE_DPAD_DOWN -> { if (r.live) zap(1) else overlay = true; true }
-                AKeyEvent.KEYCODE_DPAD_LEFT -> { if (!r.live) Player.seek(-10) else { overlay = true; panel = Panel.Guide }; true }
-                AKeyEvent.KEYCODE_DPAD_RIGHT -> { if (!r.live) Player.seek(10) else overlay = true; true }
+                AKeyEvent.KEYCODE_DPAD_LEFT -> { if (!r.live) Player.seek(-seekStep(ev.nativeKeyEvent.repeatCount)) else { overlay = true; panel = Panel.Guide }; true }
+                AKeyEvent.KEYCODE_DPAD_RIGHT -> { if (!r.live) Player.seek(seekStep(ev.nativeKeyEvent.repeatCount)) else overlay = true; true }
                 else -> false
             }
         }
@@ -227,6 +227,14 @@ fun PlayerScreen(pip: Boolean) {
                 else -> {}
             }
         }
+        // Spolning: tidslinje längst ner i några sekunder (när knapparna är dolda).
+        var seekVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(Player.seekAt) {
+            if (Player.seekAt == 0L) return@LaunchedEffect
+            seekVisible = true; delay(2800); seekVisible = false
+        }
+        if (seekVisible && !overlay && !r.live) SeekOverlay(r.title, Modifier.align(Alignment.BottomCenter))
+
         Player.osd?.let { o ->
             Text(o, Modifier.align(Alignment.TopCenter).padding(top = 40.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xD9141922)).padding(horizontal = 16.dp, vertical = 8.dp),
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
@@ -256,11 +264,12 @@ fun PlayerScreen(pip: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!r.live) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(Player.fmt(Player.timeMs), fontSize = 13.sp, color = C.Muted)
+                        val t = Player.displayTime
+                        Text(Player.fmt(t), fontSize = 13.sp, color = C.Muted)
                         Spacer(Modifier.width(12.dp))
-                        ProgressBar(if (Player.lengthMs > 0) Player.timeMs.toFloat() / Player.lengthMs else 0f, Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)), color = C.Text)
+                        SeekTrack(if (Player.lengthMs > 0) t.toFloat() / Player.lengthMs else 0f, Modifier.weight(1f))
                         Spacer(Modifier.width(12.dp))
-                        Text(if (Player.lengthMs > 0) "−" + Player.fmt(Player.lengthMs - Player.timeMs) else "", fontSize = 13.sp, color = C.Muted)
+                        Text(if (Player.lengthMs > 0) "−" + Player.fmt(Player.lengthMs - t) else "", fontSize = 13.sp, color = C.Muted)
                     }
                 } else if (curProg != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -353,4 +362,41 @@ private fun GuidePanel(cur: Channel?, fr: FocusRequester) {
         }
     }
     LaunchedEffect(Unit) { delay(120); try { fr.requestFocus() } catch (_: Exception) {} }
+}
+
+
+/** Håller man in vänster/höger går spolningen fortare: 10 s, sedan 30 s, sedan 60 s per steg. */
+private fun seekStep(repeat: Int) = when { repeat < 6 -> 10; repeat < 18 -> 30; else -> 60 }
+
+/** Tidslinjen: spelad del, markör där man är. */
+@Composable
+private fun SeekTrack(fraction: Float, modifier: Modifier = Modifier) {
+    val f = fraction.coerceIn(0f, 1f)
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.height(16.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF)))
+        Box(Modifier.fillMaxWidth(f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(C.Accent))
+        Box(Modifier.padding(start = (maxWidth - 16.dp) * f).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
+    }
+}
+
+/** Visas medan man spolar: titel, hopp (+30 s), tid, tidslinje och tid kvar. */
+@Composable
+private fun SeekOverlay(title: String, modifier: Modifier) {
+    val t = Player.displayTime
+    val len = Player.lengthMs
+    Column(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+        .padding(start = 40.dp, end = 40.dp, top = 60.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(title, Modifier.weight(1f), fontSize = 16.sp, color = C.Text.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val d = Player.seekTotal
+            Text((if (d >= 0) "+" else "−") + Player.fmt(kotlin.math.abs(d) * 1000L), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = C.Accent)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(Player.fmt(t), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(16.dp))
+            SeekTrack(if (len > 0) t.toFloat() / len else 0f, Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
+            Text(if (len > 0) "−" + Player.fmt(len - t) else "", fontSize = 15.sp, color = C.Muted)
+        }
+    }
 }

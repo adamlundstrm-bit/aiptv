@@ -159,15 +159,27 @@ object Player {
         if (!r.live) showOsd(if (mp.isPlaying) "Paus" else "Spelar")
     }
 
+    /** När man senast spolade – spelaren visar då tidslinjen längst ner i några sekunder. */
+    var seekAt by mutableLongStateOf(0L); private set
+    /** Hur långt man hoppat i den pågående spolningen (t.ex. +90 s när man håller inne höger). */
+    var seekTotal by mutableIntStateOf(0); private set
+    private var seekBase = -1L
+
+    /** Tiden att visa: under spolning målet (VLC hinner inte rapportera ny tid direkt), annars aktuell tid. */
+    val displayTime: Long get() = if (System.currentTimeMillis() - seekAt < 1500 && seekBase >= 0) seekBase else timeMs
+
     fun seek(sec: Int) {
         val r = req ?: return
         if (r.live) return
         val len = mp.length
-        var t = (mp.time + sec * 1000L).coerceAtLeast(0)
+        val now = System.currentTimeMillis()
+        val chained = now - seekAt < 1500 && seekBase >= 0
+        var t = ((if (chained) seekBase else mp.time) + sec * 1000L).coerceAtLeast(0)
         if (len > 0) t = t.coerceAtMost(len - 2000)
+        seekTotal = if (chained) seekTotal + sec else sec
+        seekBase = t; seekAt = now
         mp.setTime(t)
         timeMs = t
-        showOsd((if (sec > 0) "+" else "−") + kotlin.math.abs(sec) + " s   " + fmt(t))
     }
 
     fun seekTo(fraction: Float) {
