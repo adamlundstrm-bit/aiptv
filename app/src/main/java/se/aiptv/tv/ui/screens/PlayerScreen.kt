@@ -477,6 +477,9 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
     var tab by remember { mutableIntStateOf(1) }
     val tabFrs = remember { List(3) { FocusRequester() } }
     val optFr = remember { FocusRequester() }
+    val syncFr = remember { FocusRequester() }
+    // Undertexter med synk-rad: nedåt från valen går till synk-raden, därifrån till tidslinjen.
+    val subDown = if (tab == 1 && Player.currentSpu >= 0) syncFr else progressFr
     LaunchedEffect(tabsOpen) { if (tabsOpen) { delay(90); try { tabFrs[tab].requestFocus() } catch (_: Exception) {} } }
     var progFocused by remember { mutableStateOf(false) }
 
@@ -516,8 +519,8 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
                         }
                         1 -> {
                             val tracks = Player.subTracks(); val cur = Player.currentSpu
-                            item { OptPill("Av", cur < 0, { Player.chooseSub(null) }, fr = optFr, down = progressFr) }
-                            items(tracks) { t -> OptPill(niceTrackName(t.name), t.id == cur, { Player.chooseSub(t) }, down = progressFr) }
+                            item { OptPill("Av", cur < 0, { Player.chooseSub(null) }, fr = optFr, down = subDown) }
+                            items(tracks) { t -> OptPill(niceTrackName(t.name), t.id == cur, { Player.chooseSub(t) }, down = subDown) }
                             if (tracks.isEmpty()) item { Text("Inga undertexter i strömmen", Modifier.padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted) }
                         }
                         else -> {
@@ -531,7 +534,7 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
                 if (tab == 1 && Player.currentSpu >= 0) Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0x9E1E222C)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Synka text", Modifier.padding(start = 10.dp), fontSize = 14.sp, color = C.Muted)
-                    OptPill("− 0,1 s", false, { Player.subDelay(-0.1) }, down = progressFr)
+                    OptPill("− 0,1 s", false, { Player.subDelay(-0.1) }, fr = syncFr, down = progressFr)
                     val d = Player.subDelaySec
                     Text((if (d > 0) "+" else if (d < 0) "−" else "") + String.format("%.1f", kotlin.math.abs(d)).replace('.', ',') + " s",
                         Modifier.widthIn(min = 64.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -566,7 +569,9 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
                         AKeyEvent.KEYCODE_DPAD_UP -> { setTabs(true); true }
                         else -> false
                     }
-                }.focusable().padding(vertical = 6.dp)) {
+                }.focusable()
+                .clip(RoundedCornerShape(10.dp)).background(if (progFocused) Color(0x24FFFFFF) else Color.Transparent)
+                .padding(horizontal = 8.dp, vertical = 6.dp)) {
                 SeekTrack(if (len > 0) t.toFloat() / len else 0f, Modifier.fillMaxWidth())
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
