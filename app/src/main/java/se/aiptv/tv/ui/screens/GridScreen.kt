@@ -65,19 +65,20 @@ fun GridScreen(kind: String) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        val special = listOf("new" to "Nytt", "fav" to "★ Favoriter", "all" to "Alla")
+        val special = if (isVod) listOf("cont" to "▶ Fortsätt titta", "hist" to "Senast sedda", "fav" to "★ Favoriter", "new" to "Nytt", "all" to "Alla")
+                      else listOf("cont" to "▶ Fortsätt titta", "fav" to "★ Favoriter", "new" to "Nytt", "all" to "Alla")
         LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(special) { (id, t) -> Chip(t, cat == id, { setCat(id) }) }
             items(cats, key = { it.id }) { c -> Chip(c.name, cat == c.id, { setCat(c.id) }) }
         }
         Spacer(Modifier.height(6.dp))
         if (isVod) {
-            val listState = produceState<List<Vod>?>(initialValue = null, cat, GridUi.sort, Library.vod, d.favVod.size, Store.viewer.id) {
+            val listState = produceState<List<Vod>?>(initialValue = null, cat, GridUi.sort, Library.vod, d.favVod.size, d.resume.size, d.hist.firstOrNull()?.at, Store.viewer.id) {
                 value = null
                 value = withContext(Dispatchers.Default) { sortVod(Library.vodIn(cat), GridUi.sort) }
             }
             val list = listState.value ?: run { Placeholder("Laddar…"); return@Column }
-            if (list.isEmpty()) Placeholder(if (cat == "fav") "Inga favoritfilmer ännu." else "Inga filmer här.")
+            if (list.isEmpty()) Placeholder(when (cat) { "fav" -> "Inga favoritfilmer ännu – tryck ★ på en film."; "cont", "hist" -> "Du har inte börjat titta på någon film ännu."; else -> "Inga filmer här." })
             Text("${list.size} filmer", Modifier.padding(start = 48.dp), fontSize = 12.sp, color = C.Faint)
             LazyVerticalGrid(GridCells.Adaptive(132.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -88,12 +89,12 @@ fun GridScreen(kind: String) {
                 }
             }
         } else {
-            val listState = produceState<List<Series>?>(initialValue = null, cat, GridUi.sort, Library.series, d.favSeries.size, Store.viewer.id) {
+            val listState = produceState<List<Series>?>(initialValue = null, cat, GridUi.sort, Library.series, d.favSeries.size, d.hist.firstOrNull()?.at, Store.viewer.id) {
                 value = null
                 value = withContext(Dispatchers.Default) { sortSeries(Library.seriesIn(cat), GridUi.sort) }
             }
             val list = listState.value ?: run { Placeholder("Laddar…"); return@Column }
-            if (list.isEmpty()) Placeholder(if (cat == "fav") "Inga favoritserier ännu." else "Inga serier här.")
+            if (list.isEmpty()) Placeholder(when (cat) { "fav" -> "Inga favoritserier ännu – tryck ★ på en serie."; "cont", "hist" -> "Du har inte börjat titta på någon serie ännu."; else -> "Inga serier här." })
             Text("${list.size} serier", Modifier.padding(start = 48.dp), fontSize = 12.sp, color = C.Faint)
             LazyVerticalGrid(GridCells.Adaptive(132.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {

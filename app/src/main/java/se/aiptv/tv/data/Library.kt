@@ -168,6 +168,10 @@ object Library {
         val list = when (catId) {
             null, "all" -> l.items
             "fav" -> l.items.filter { it.id.toString() in Store.d.favVod }
+            // Påbörjade filmer, senast först.
+            "cont" -> Store.d.resume.entries.filter { it.key.startsWith("m") }.sortedByDescending { it.value.at }
+                .mapNotNull { e -> e.key.drop(1).toIntOrNull()?.let { l.byId[it] } }
+            "hist" -> Store.d.hist.filter { it.type == "vod" }.mapNotNull { h -> h.id.toIntOrNull()?.let { l.byId[it] } }
             "new" -> l.newest.take(300)
             else -> l.items.filter { catId in it.cats }
         }
@@ -179,6 +183,8 @@ object Library {
         val list = when (catId) {
             null, "all" -> l.items
             "fav" -> l.items.filter { it.id.toString() in Store.d.favSeries }
+            // Serier man tittat på, senast först (avsnittet man var på hittas på seriesidan).
+            "cont", "hist" -> Store.d.hist.filter { it.type == "series" }.mapNotNull { h -> h.id.toIntOrNull()?.let { l.byId[it] } }
             "new" -> l.newest.take(300)
             else -> l.items.filter { catId in it.cats }
         }
