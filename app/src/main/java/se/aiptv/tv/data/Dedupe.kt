@@ -118,4 +118,19 @@ object Dedupe {
 }
 
 /** Gemener utan accenter, för sökning. */
-fun norm(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+fun norm(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
+private val MARKS = Regex("\\p{Mn}+")
+
+/**
+ * Söktext: gemener utan accenter, och "snygga" tecken från leverantören (ᴴᴰ, 𝐒𝐕𝐓, ＳＶＴ) blir vanliga bokstäver.
+ * Snabb väg för vanlig ASCII-text, eftersom den körs på hela biblioteket. (Ändrar inte norm(), som ger kanalernas nycklar.)
+ */
+fun searchNorm(s: String): String {
+    var ascii = true
+    for (c in s) if (c.code > 127) { ascii = false; break }
+    if (ascii) return s.lowercase()
+    val d = Normalizer.normalize(s, Normalizer.Form.NFKD)
+    val sb = StringBuilder(d.length)
+    for (c in d) if (Character.getType(c) != Character.NON_SPACING_MARK.toInt()) sb.append(c)
+    return sb.toString().lowercase()
+}

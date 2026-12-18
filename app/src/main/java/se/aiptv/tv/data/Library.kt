@@ -146,11 +146,15 @@ object Library {
         return all.filter { it.swedish }.ifEmpty { all }
     }
 
-    private fun allowed(itemCats: List<String>, cats: List<Category>): Boolean {
-        if (!Store.viewer.kids && Store.settings.hiddenCats.isEmpty()) return true
-        val hidden = cats.filter { catHidden(it) }.map { it.id }.toSet()
-        return itemCats.isEmpty() || itemCats.any { it !in hidden }
+    private fun allowed(itemCats: List<String>, cats: List<Category>): Boolean = allowedIn(itemCats, hiddenIds(cats))
+
+    /** Dolda kategorier (barnprofil/inställningar), null = inget är dolt. Räknas ut en gång per lista, inte per film. */
+    private fun hiddenIds(cats: List<Category>): Set<String>? {
+        if (!Store.viewer.kids && Store.settings.hiddenCats.isEmpty()) return null
+        return cats.filter { catHidden(it) }.map { it.id }.toSet()
     }
+    private fun allowedIn(itemCats: List<String>, hidden: Set<String>?): Boolean =
+        hidden == null || itemCats.isEmpty() || itemCats.any { it !in hidden }
 
     /** Kanalen ligger i en svensk kategori (SWEDEN, Sverige, SE …) eller har ett svenskt prefix. */
     fun isSwedish(ch: Channel): Boolean {
@@ -221,7 +225,8 @@ object Library {
             "hist" -> Store.d.hist.filter { it.type == "live" }.mapNotNull { l.byKey[it.id] }
             else -> l.channels.filter { catId in it.cats }
         }
-        return list.filter { allowed(it.cats, l.cats) }.distinctBy { it.key }
+        val h = hiddenIds(l.cats)
+        return list.filter { allowedIn(it.cats, h) }.distinctBy { it.key }
     }
 
     fun vodIn(catId: String?): List<Vod> {
@@ -236,7 +241,8 @@ object Library {
             "new" -> l.newest.take(300)
             else -> l.items.filter { catId in it.cats }
         }
-        return list.filter { allowed(it.cats, l.cats) }
+        val h = hiddenIds(l.cats)
+        return list.filter { allowedIn(it.cats, h) }
     }
 
     fun seriesIn(catId: String?): List<Series> {
@@ -249,31 +255,61 @@ object Library {
             "new" -> l.newest.take(300)
             else -> l.items.filter { catId in it.cats }
         }
-        return list.filter { allowed(it.cats, l.cats) }
+        val h = hiddenIds(l.cats)
+        return list.filter { allowedIn(it.cats, h) }
     }
 
     /** Filmer/serier i de högst prioriterade kategorierna (SE före SCA osv.) – för startsidans rader. */
     fun preferredVod(limit: Int): List<Vod> {
         val l = vod ?: return emptyList()
-        return l.preferred.asSequence().filter { allowed(it.cats, l.cats) }.take(limit).toList()
+        val h = hiddenIds(l.cats)
+        return l.preferred.asSequence().filter { allowedIn(it.cats, h) }.take(limit).toList()
     }
 
     fun preferredSeries(limit: Int): List<Series> {
         val l = series ?: return emptyList()
-        return l.preferred.asSequence().filter { allowed(it.cats, l.cats) }.take(limit).toList()
+        val h = hiddenIds(l.cats)
+        return l.preferred.asSequence().filter { allowedIn(it.cats, h) }.take(limit).toList()
     }
 
     class SearchResult(val channels: List<Channel>, val vods: List<Vod>, val series: List<Series>)
 
-    fun search(q: String): SearchResult {
-        val words = norm(q).split(Regex("\\s+")).filter { it.isNotBlank() }
+    /** Sökorden: gemener, utan accenter, delade på mellanslag och skiljetecken. */
+    fun searchWords(q: String): List<String> = searchNorm(q).split(SPLIT).filter { it.isNotBlank() }
+    private val SPLIT = Regex("[\\s,.:;|/()\\[\\]-]+")
+
+    /** Sant om alla sökord finns i söktexten. */
+    fun matches(words: List<String>, text: String): Boolean = words.all { text.contains(it) }
+
+    /**
+     * Söker i hela biblioteket (alla länder). [active] kollas ofta så att en gammal sökning slutar
+     * direkt när man skriver vidare – annars kan flera genomsökningar av hela listan köras samtidigt på TV:n.
+     */
+    fun search(q: String, active: () -> Boolean = { true }): SearchResult {
+        val words = searchWords(q)
         if (words.isEmpty()) return SearchResult(emptyList(), emptyList(), emptyList())
-        fun ok(s: String) = words.all { s.contains(it) }
         val l = live; val v = vod; val s = series
+        fun <T> pick(items: List<T>?, max: Int, text: (T) -> String, ok: (T) -> Boolean): List<T> {
+            if (items == null) return emptyList()
+            val out = ArrayList<T>()
+            for ((i, it) in items.withIndex()) {
+                if ((i and 1023) == 0 && !active()) break
+                if (matches(words, text(it)) && ok(it)) { out += it; if (out.size >= max) break }
+            }
+            return out
+        }
+        val hl = l?.let { hiddenIds(it.cats) }; val hv = v?.let { hiddenIds(it.cats) }; val hs = s?.let { hiddenIds(it.cats) }
         return SearchResult(
-            l?.channels?.filter { ok(it.search) && allowed(it.cats, l.cats) }?.take(60) ?: emptyList(),
-            v?.items?.filter { ok(it.search) && allowed(it.cats, v.cats) }?.take(120) ?: emptyList(),
-            s?.items?.filter { ok(it.search) && allowed(it.cats, s.cats) }?.take(120) ?: emptyList(),
+            pick(l?.channels, 60, { it.search }) { allowedIn(it.cats, hl) },
+            pick(v?.items, 120, { it.search }) { allowedIn(it.cats, hv) },
+            pick(s?.items, 120, { it.search }) { allowedIn(it.cats, hs) },
         )
+    }
+
+    /** Räknar ut söktexten för allt i förväg (i bakgrunden), så att första sökningen går snabbt på TV:n. */
+    fun warmSearch() {
+        live?.channels?.forEach { it.search }
+        vod?.items?.forEach { it.search }
+        series?.items?.forEach { it.search }
     }
 }

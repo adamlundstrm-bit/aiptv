@@ -43,7 +43,7 @@ class Channel(
     val key: String, val name: String, val variants: List<LiveStream>, val cats: List<String>,
     val num: Int, val logo: String?, val epgId: String?,
 ) {
-    val search by lazy(LazyThreadSafetyMode.PUBLICATION) { norm(name + " " + variants.joinToString(" ") { it.name }) }
+    val search by lazy(LazyThreadSafetyMode.PUBLICATION) { searchNorm(name + " " + variants.joinToString(" ") { it.name }) }
     val archive get() = variants.any { it.archive }
     companion object {
         fun single(s: LiveStream) = Channel(s.id.toString(), s.name, listOf(s), s.cats, s.num, s.logo, s.epgId)
@@ -53,12 +53,12 @@ class Channel(
 class Vod(
     val id: Int, val name: String, val logo: String?, val cats: List<String>, val added: Long,
     val rating: Float, val ext: String, val year: String, val tmdb: String?,
-) { val search by lazy(LazyThreadSafetyMode.PUBLICATION) { norm(name) } }
+) { val search by lazy(LazyThreadSafetyMode.PUBLICATION) { searchNorm(name) } }
 
 class Series(
     val id: Int, val name: String, val cover: String?, val cats: List<String>, val added: Long,
     val rating: Float, val year: String, val tmdb: String?,
-) { val search by lazy(LazyThreadSafetyMode.PUBLICATION) { norm(name) } }
+) { val search by lazy(LazyThreadSafetyMode.PUBLICATION) { searchNorm(name) } }
 
 class EpgItem(val title: String, val desc: String, val start: Long, val end: Long, val archive: Boolean = false)
 

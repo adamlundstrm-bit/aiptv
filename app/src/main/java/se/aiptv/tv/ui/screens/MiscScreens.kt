@@ -151,35 +151,53 @@ fun SearchScreen() {
     LaunchedEffect(Unit) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
     var debounced by remember { mutableStateOf(SearchUi.q) }
     LaunchedEffect(SearchUi.q) { delay(300); debounced = SearchUi.q }
-    val res by produceState(Library.SearchResult(emptyList(), emptyList(), emptyList()), debounced, Library.live, Library.vod, Library.series) {
-        value = withContext(Dispatchers.Default) { Library.search(debounced) }
+    // Söktexten räknas ut i förväg medan man skriver, så att första sökningen inte tar lång tid på TV:n.
+    LaunchedEffect(Library.live, Library.vod, Library.series) { withContext(Dispatchers.Default) { Library.warmSearch() } }
+    // Resultatet hör ihop med sin sökning: "Inga träffar" visas bara när sökningen verkligen är klar.
+    val res by produceState<Pair<String, Library.SearchResult>?>(null, debounced, Library.live, Library.vod, Library.series) {
+        val q = debounced
+        // Under tre bokstäver blir det för många träffar och onödigt arbete på TV:n – då söks inget.
+        if (q.replace(" ", "").length < 3) { value = q to Library.SearchResult(emptyList(), emptyList(), emptyList()); return@produceState }
+        val job = coroutineContext[kotlinx.coroutines.Job]
+        value = q to withContext(Dispatchers.Default) { Library.search(q) { job?.isActive != false } }
     }
+    val done = res?.takeIf { it.first == debounced }?.second
+    val shown = (if (debounced.isBlank()) null else done ?: res?.second) ?: Library.SearchResult(emptyList(), emptyList(), emptyList())
+    val noLibrary = Library.live == null && Library.vod == null && Library.series == null
     DisposableEffect(Unit) { TopBarDown.target = fr; onDispose { if (TopBarDown.target === fr) TopBarDown.target = null } }
     Column(Modifier.fillMaxSize().padding(top = if (Ui.phone) 64.dp else 92.dp)) {
         TvTextField(SearchUi.q, { SearchUi.q = it }, "Sök kanal, film eller serie (letar i alla länder)", Modifier.padding(horizontal = Ui.edge).widthIn(max = 600.dp), fr = fr)
         Spacer(Modifier.height(18.dp))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-        if (debounced.isNotBlank() && res.channels.isEmpty() && res.vods.isEmpty() && res.series.isEmpty()) item { Placeholder("Inga träffar på ”$debounced”.") }
-        if (res.channels.isNotEmpty()) item {
-            RowTitle("Kanaler (${res.channels.size})")
+        val empty = shown.channels.isEmpty() && shown.vods.isEmpty() && shown.series.isEmpty()
+        if (debounced.isNotBlank() && empty) item {
+            Placeholder(when {
+                debounced.replace(" ", "").length < 3 -> "Skriv minst tre bokstäver."
+                noLibrary -> if (Library.loading) "Biblioteket läses in …" else (Library.error ?: "Biblioteket är inte inläst ännu.")
+                done == null || SearchUi.q != debounced -> "Söker …"
+                else -> "Inga träffar på ”$debounced”."
+            })
+        }
+        if (shown.channels.isNotEmpty()) item {
+            RowTitle("Kanaler (${shown.channels.size})")
             se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(res.channels, key = { it.key }) { ch ->
+                items(shown.channels, key = { it.key }) { ch ->
                     WideCard(ch.name, ch.logo, { Actions.playChannel(ch) }, width = 180.dp, imageFit = ContentScale.Fit, subtitle = Dedupe.badge(ch), onLongClick = { Nav.push(se.aiptv.tv.ui.Route.Sources(ch)) })
                 }
             }
             Spacer(Modifier.height(16.dp))
         }
-        if (res.vods.isNotEmpty()) item {
-            RowTitle("Filmer (${res.vods.size})")
+        if (shown.vods.isNotEmpty()) item {
+            RowTitle("Filmer (${shown.vods.size})")
             se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(res.vods, key = { it.id }) { v -> PosterCard(v.name, v.logo, { Nav.push(se.aiptv.tv.ui.Route.MovieDetail(v)) }, subtitle = v.year) }
+                items(shown.vods, key = { it.id }) { v -> PosterCard(v.name, v.logo, { Nav.push(se.aiptv.tv.ui.Route.MovieDetail(v)) }, subtitle = v.year) }
             }
             Spacer(Modifier.height(16.dp))
         }
-        if (res.series.isNotEmpty()) item {
-            RowTitle("Serier (${res.series.size})")
+        if (shown.series.isNotEmpty()) item {
+            RowTitle("Serier (${shown.series.size})")
             se.aiptv.tv.ui.components.ScrollRow(contentPadding = PaddingValues(horizontal = Ui.edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(res.series, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(se.aiptv.tv.ui.Route.SeriesDetail(s)) }, subtitle = s.year) }
+                items(shown.series, key = { it.id }) { s -> PosterCard(s.name, s.cover, { Nav.push(se.aiptv.tv.ui.Route.SeriesDetail(s)) }, subtitle = s.year) }
             }
         }
     }
