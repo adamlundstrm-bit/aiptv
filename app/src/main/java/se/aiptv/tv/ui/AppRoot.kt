@@ -119,6 +119,8 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
         // Veckans nya lista från leverantören hämtas i bakgrunden och byts in när den är klar.
         launch { delay(5_000); if (Xtream.refreshStale(account)) { Library.loadAll(quick = true); se.aiptv.tv.data.HomeCache.save() } }
         launch { delay(15_000); Imdb.ensure() }   // efter biblioteket, så att TV:n inte gör allt på en gång
+        // Söktexten förbereds i bakgrunden, så att Sök svarar direkt (första sökningen var annars mycket långsam på TV:n).
+        launch { delay(25_000); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Library.warmSearch() } }
         launch { Sports.refreshBroadcasts() }
         launch { se.aiptv.tv.data.Discover.load(); delay(20_000); se.aiptv.tv.data.HomeCache.save() }
         // Programguiden läses om varannan timme så att "Sport just nu" och dina matcher hålls aktuella.
