@@ -156,6 +156,8 @@ fun SearchScreen() {
     // Resultatet hör ihop med sin sökning: "Inga träffar" visas bara när sökningen verkligen är klar.
     val res by produceState<Pair<String, Library.SearchResult>?>(null, debounced, Library.live, Library.vod, Library.series) {
         val q = debounced
+        // Under tre bokstäver blir det för många träffar och onödigt arbete på TV:n – då söks inget.
+        if (q.replace(" ", "").length < 3) { value = q to Library.SearchResult(emptyList(), emptyList(), emptyList()); return@produceState }
         val job = coroutineContext[kotlinx.coroutines.Job]
         value = q to withContext(Dispatchers.Default) { Library.search(q) { job?.isActive != false } }
     }
@@ -170,6 +172,7 @@ fun SearchScreen() {
         val empty = shown.channels.isEmpty() && shown.vods.isEmpty() && shown.series.isEmpty()
         if (debounced.isNotBlank() && empty) item {
             Placeholder(when {
+                debounced.replace(" ", "").length < 3 -> "Skriv minst tre bokstäver."
                 noLibrary -> if (Library.loading) "Biblioteket läses in …" else (Library.error ?: "Biblioteket är inte inläst ännu.")
                 done == null || SearchUi.q != debounced -> "Söker …"
                 else -> "Inga träffar på ”$debounced”."
