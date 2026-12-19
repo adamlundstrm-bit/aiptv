@@ -124,18 +124,19 @@ fun AppRoot(inPip: () -> Boolean, exit: () -> Unit) {
         launch { Sports.refreshBroadcasts() }
         launch { se.aiptv.tv.data.Discover.load(); delay(20_000); se.aiptv.tv.data.HomeCache.save() }
         // Programguiden läses om varannan timme så att "Sport just nu" och dina matcher hålls aktuella.
-        launch { while (true) { delay(2 * 3_600_000L); Sports.refreshBroadcasts(); se.aiptv.tv.data.Discover.load() } }
+        launch { while (true) { delay(2 * 3_600_000L); AppVisible.await(); Sports.refreshBroadcasts(); se.aiptv.tv.data.Discover.load() } }
     }
 
-    // Uppdateringar: kolla direkt vid start och sedan var tredje timme.
+    // Uppdateringar: kolla direkt vid start och sedan var tredje timme (bara medan appen syns).
     LaunchedEffect(Unit) {
-        while (true) { Updater.check(); delay(3 * 3_600_000L) }
+        while (true) { AppVisible.await(); Updater.check(); delay(3 * 3_600_000L) }
     }
 
     // Påminnelser: "Matchen börjar – byt kanal?"
     LaunchedEffect(account?.id) {
         while (true) {
             delay(20_000)
+            AppVisible.await()   // i bakgrunden väntar påminnelserna, så att telefonen inte väcks var 20:e sekund
             val now = System.currentTimeMillis()
             val due = Store.d.reminders.firstOrNull { it.start - now < 60_000 }
             if (due != null) {
