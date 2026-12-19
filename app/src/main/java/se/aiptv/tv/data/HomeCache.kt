@@ -24,7 +24,8 @@ object HomeCache {
     /** Toppkortets första bild just nu (sätts av Hem), sparas så att den kan förberedas vid nästa start. */
     @Volatile var heroHint: String? = null
 
-    private fun file(a: Account) = File(Net.cacheDir, "home_${a.id}_${Store.viewer.id}.json")
+    // "home2": äldre bilder kan innehålla titlar på andra språk än SE/SCA och läses därför inte längre.
+    private fun file(a: Account) = File(Net.cacheDir, "home2_${a.id}_${Store.viewer.id}.json")
 
     private fun vj(v: Vod) = JSONObject().put("i", v.id).put("n", v.name).put("l", v.logo ?: "").put("c", JSONArray(v.cats)).put("a", v.added)
         .put("r", v.rating.toDouble()).put("e", v.ext).put("y", v.year).put("t", v.tmdb ?: "")

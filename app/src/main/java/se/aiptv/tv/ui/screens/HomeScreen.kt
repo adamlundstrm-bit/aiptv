@@ -132,12 +132,14 @@ fun HomeScreen() {
             if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) scope.launch { listState.animateScrollToItem(0) }
         }) }
 
-        // Sport just nu: pågående sändningar på (svenska) sportkanaler – dina lag först.
+        // Sport just nu: pågående sändningar på svenska sportkanaler – dina lag först.
+        // Bara kanaler som ligger i leverantörens svenska kanallistor, aldrig något annat.
         val nowMs = System.currentTimeMillis()
-        val followLive = Sports.visible().filter { it.liveNow }
-        val guideLive = Sports.sportGuide.filter { it.liveNow }
+        fun swe(b: se.aiptv.tv.data.Broadcast) = b.channel?.let { Library.isSwedish(it) } == true
+        val followLive = Sports.visible().filter { it.liveNow && swe(it) }
+        val guideLive = Sports.sportGuide.filter { it.liveNow && swe(it) }
         val sportNow = (followLive + guideLive).distinctBy { (it.channel?.key ?: it.channelName) + it.title }.take(20)
-        val sportLater = if (sportNow.isEmpty()) Sports.sportGuide.filter { it.start in nowMs..(nowMs + 8 * 3_600_000L) }
+        val sportLater = if (sportNow.isEmpty()) Sports.sportGuide.filter { it.start in nowMs..(nowMs + 8 * 3_600_000L) && swe(it) }
             .distinctBy { (it.channel?.key ?: "") + it.title }.take(20) else emptyList()
         if (sportNow.isNotEmpty() || sportLater.isNotEmpty()) item {
             RowTitle(if (sportNow.isNotEmpty()) "Sport just nu" else "Sport senare idag")

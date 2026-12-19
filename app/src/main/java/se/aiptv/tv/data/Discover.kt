@@ -73,10 +73,11 @@ object Discover {
             val sByT = HashMap<String, MutableList<Series>>().also { m -> ser?.items?.forEach { m.getOrPut(key(it.name)) { mutableListOf() }.add(it) } }
             fun <T> pick(c0: List<T>?, year: String, y: (T) -> String): T? {
                 if (c0.isNullOrEmpty()) return null
-                // Bara svenska/skandinaviska versioner (SE före SCA, HD före 4K) – aldrig t.ex. polska.
+                // Bara SE och SCA (SE före SCA, HD före 4K) – aldrig något annat språk i topplistorna.
                 val c = c0.mapNotNull { x ->
+                    val ok = when (x) { is Vod -> Library.vodTop(x); is Series -> Library.seriesTop(x); else -> false }
                     val r = when (x) { is Vod -> Library.nordicRank(Library.vodLang(x)) * 2 + (if (Library.isUhd(x)) 1 else 0); is Series -> Library.nordicRank(Library.seriesLang(x)) * 2; else -> 0 }
-                    if (r >= 18) null else x to r
+                    if (!ok) null else x to r
                 }.sortedBy { it.second }.map { it.first }
                 if (c.isEmpty()) return null
                 val yi = year.toIntOrNull() ?: return c.first()

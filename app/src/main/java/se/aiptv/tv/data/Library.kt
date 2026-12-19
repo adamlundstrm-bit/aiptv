@@ -21,22 +21,25 @@ class VodLib(val cats: List<Category>, val items: List<Vod>) {
     val byTitle: Map<String, List<Vod>> by lazy { items.groupBy { MetaRepo.cleanTitle(it.name).lowercase() } }
     // Räknas ut en gång vid inläsning (i bakgrunden) – inte varje gång skärmen ritas.
     private val rank = cats.withIndex().associate { it.value.id to it.index }
-    val preferred: List<Vod> = items.map { it to (it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999) }
+    /** Bara SE/SCA – startsidans rader och topplistor visar aldrig något annat språk. */
+    val preferred: List<Vod> = items.filter { Library.topLang(Library.langOf(it.name, it.cats, catById)) }
+        .map { it to (it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999) }
         .sortedWith(compareBy<Pair<Vod, Int>> { it.second }.thenByDescending { it.first.added }).take(600).map { it.first }
     val newest: List<Vod> = items.sortedByDescending { it.added }.take(600)
     val topRated: List<Vod> by lazy { items.filter { it.rating >= 7f && !it.logo.isNullOrBlank() }.sortedByDescending { it.rating }.take(200) }
-    /** Filmer i 4K/UHD – i namnet eller i kategorin – nyast först. */
+    /** Filmer i 4K/UHD – i namnet eller i kategorin – nyast först. Bara SE/SCA. */
     val uhd: List<Vod> by lazy {
         val re = Regex("(?<![a-z0-9])(4k|uhd|2160p?)(?![a-z0-9])", RegexOption.IGNORE_CASE)
         val uhdCats = cats.filter { re.containsMatchIn(it.name) }.map { it.id }.toSet()
-        items.filter { v -> re.containsMatchIn(v.name) || v.cats.any { it in uhdCats } }.sortedByDescending { it.added }.take(300)
+        items.filter { v -> (re.containsMatchIn(v.name) || v.cats.any { it in uhdCats }) && Library.topLang(Library.langOf(v.name, v.cats, catById)) }
+            .sortedByDescending { it.added }.take(300)
     }
 }
 class SeriesLib(val cats: List<Category>, val items: List<Series>) {
     val byId = items.associateBy { it.id }
     val catById = cats.associateBy { it.id }
     private val rank = cats.withIndex().associate { it.value.id to it.index }
-    val preferred: List<Series> = items.map { it to (it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999) }
+    val preferred: List<Series> = items.filter { Library.topLang(Library.langOf(it.name, it.cats, catById)) }.map { it to (it.cats.minOfOrNull { c -> rank[c] ?: 9999 } ?: 9999) }
         .sortedWith(compareBy<Pair<Series, Int>> { it.second }.thenByDescending { it.first.added }).take(600).map { it.first }
     val newest: List<Series> = items.sortedByDescending { it.added }.take(600)
 }
@@ -171,7 +174,7 @@ object Library {
     fun isUhd(v: Vod): Boolean = UHD.containsMatchIn(v.name) || v.cats.any { c -> vod?.catById?.get(c)?.let { UHD.containsMatchIn(it.name) } == true }
 
     /** Språkprefix från titeln ("SE - …", "[SCA] …") eller från kategorin ("SE | Filmer"). */
-    private fun langOf(name: String, cats: List<String>, byId: Map<String, Category>?): String {
+    internal fun langOf(name: String, cats: List<String>, byId: Map<String, Category>?): String {
         val fromName = Category("", name).prefix
         if (fromName.isNotBlank() && fromName !in QUALITY_PREFIX) return fromName
         val cs = cats.mapNotNull { byId?.get(it) }
@@ -184,6 +187,11 @@ object Library {
     private val LANG_TOKEN = Regex("(?<![A-Za-z])(SE|SWE|SWEDEN|SVERIGE|SVENSKA?|SCA|SCANDINAVIA|NORDIC|NORDEN|NO|NORGE|DK|DANMARK|FI|SUOMI)(?![A-Za-z])", RegexOption.IGNORE_CASE)
     fun vodLang(v: Vod) = langOf(v.name, v.cats, vod?.catById)
     fun seriesLang(s: Series) = langOf(s.name, s.cats, series?.catById)
+
+    /** Språk som får synas i startsidans rader och topplistor: bara SE och SCA, aldrig något annat. */
+    fun topLang(lang: String): Boolean = lang == "SE" || lang == "SCA"
+    fun vodTop(v: Vod) = topLang(vodLang(v))
+    fun seriesTop(s: Series) = topLang(seriesLang(s))
 
     /** 0 = SE, 1 = SCA/Norden, 2 = NO/DK/FI, 9 = annat (t.ex. PL) – som inte ska väljas. */
     fun nordicRank(lang: String): Int = when (lang) { "SE" -> 0; "SCA", "NORDIC" -> 1; "NO", "DK", "FI" -> 2; else -> 9 }
