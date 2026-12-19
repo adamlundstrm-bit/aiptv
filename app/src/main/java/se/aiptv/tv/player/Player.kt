@@ -53,6 +53,15 @@ enum class Msg { None, Loading, Info, Error, Countdown, Finished }
 class Track(val id: Int, val name: String, val info: String)
 
 /** VLC-spelaren. En instans för hela appen. */
+/** Förläsning för film/serier i KiB (VLC:s prefetch, standard 16 MiB). */
+internal const val VOD_READ_AHEAD_KIB = 128 * 1024
+/** Väntetid före varje nytt försök att återuppta en bruten film/serie. */
+internal val VOD_RESUME_DELAYS = longArrayOf(1000, 2000, 4000, 6000, 8000, 10_000, 10_000)
+
+/** Återuppta bara om vi kom en bit in och är mer än en minut från slutet (annars är det troligen ett riktigt slut). */
+internal fun shouldResumeVod(atMs: Long, lengthMs: Long, tries: Int): Boolean =
+    tries < VOD_RESUME_DELAYS.size && atMs > 5_000 && lengthMs > 0 && atMs < lengthMs - 60_000
+
 object Player {
     // VLC-motorn är tung att starta (laddar stora inbyggda bibliotek). Den startas därför i bakgrunden
     // efter att appen visats, och skapas direkt bara om man hinner trycka på Spela innan dess.
@@ -92,6 +101,9 @@ object Player {
 
     private var started = false
     private var retries = 0
+    /** Gånger en film/serie återupptagits i rad efter att strömmen brutits mitt i. */
+    private var vodResumes = 0
+    private var vodResumeAt = 0L
     private var stall = 0
     private var lastTime = -1L
     // Avkodning: upptäck att bilden står still medan ljudet går (TV:n hinner inte avkoda, t.ex. 4K HEVC).
@@ -157,7 +169,7 @@ object Player {
             val c = se.aiptv.tv.data.IntroDb.creditsStart(r.tmdbId, r.season, r.episode)
             if (req === r && c != null) creditsMs = c
         }
-        srcIdx = 0; retries = 0; reconnecting = false
+        srcIdx = 0; retries = 0; reconnecting = false; vodResumes = 0; vodResumeAt = 0
         timeMs = 0; lengthMs = 0; paused = false
         setMsg(Msg.Loading, "Laddar…")
         start(r.startAt)
@@ -179,6 +191,9 @@ object Player {
             m.addOption(":avcodec-hurry-up")
             m.addOption(":avcodec-fast")
             m.addOption(":network-caching=" + if (r.live) Store.settings.liveCaching else 5000)
+            // Film/serier: läs i förväg så mycket nätet hinner (128 MiB ≈ 1–2 min HD) så att korta avbrott inte märks.
+            // Startar inte långsammare – start väntar bara på network-caching, resten fylls på i bakgrunden.
+            if (!r.live) m.addOption(":prefetch-buffer-size=$VOD_READ_AHEAD_KIB")
             m.addOption(":http-user-agent=$USER_AGENT")
             m.addOption(":http-reconnect")
             if (startAt > 1) m.addOption(":start-time=" + String.format(java.util.Locale.US, "%.1f", startAt))
@@ -268,10 +283,30 @@ object Player {
             if (!started && tryNextSource()) return
             reconnect(); return
         }
+        // Nätet föll bort mitt i: VLC ser det som slut/fel när bufferten tagit slut. Fortsätt där vi var i stället.
+        if (resumeVod()) return
         if (error) { setMsg(Msg.Error, "Det gick inte att spela upp. Filen kan saknas på servern just nu."); return }
         saveProgress(true, ended = true)
         onEnded?.invoke(r)
         if (r.next != null && Store.settings.autoNext) startCountdown(r.next) else setMsg(Msg.Finished, "Slut.")
+    }
+
+    /** Återupptar film/serie från senaste tid om den bröts långt före slutet. Väntar längre för varje försök (≈ 40 s totalt). */
+    private fun resumeVod(): Boolean {
+        val r = req ?: return false
+        if (r.live) return false
+        if (reconnecting) return true // fel + slut kommer ofta i par: ett försök räcker
+        // VLC kan rapportera tid 0 innan ett nytt försök hunnit spola fram, så minns var vi skulle fortsätta.
+        val at = maxOf(timeMs, vodResumeAt); val len = lengthMs
+        if (!shouldResumeVod(at, len, vodResumes)) return false
+        vodResumes++; vodResumeAt = at
+        reconnecting = true
+        setMsg(Msg.Loading, "Nätet bröts – återansluter…")
+        scope.launch {
+            delay(VOD_RESUME_DELAYS[vodResumes - 1])
+            if (req === r) start(at / 1000.0) else reconnecting = false
+        }
+        return true
     }
 
     private fun startCountdown(next: () -> Unit) {
@@ -333,12 +368,12 @@ object Player {
                     val limit = if (r.live && srcIdx + 1 < r.urls.size) 12_000 else 25_000
                     if (System.currentTimeMillis() - playStart > limit && msg != Msg.Error) {
                         if (r.live) { if (!tryNextSource()) reconnect() }
-                        else setMsg(Msg.Error, "Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
+                        else if (!resumeVod()) setMsg(Msg.Error, "Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
                     }
                     continue
                 }
                 checkDecoding()
-                if (!r.live) continue
+                if (!r.live) { if (System.currentTimeMillis() - startedAt > 60_000) { vodResumes = 0; vodResumeAt = 0 }; continue }
                 // Fryst bild i 15 s: anslut om.
                 if (mp.isPlaying) {
                     val t = mp.time
