@@ -20,6 +20,7 @@ import se.aiptv.tv.player.Actions
 import se.aiptv.tv.player.Player
 import se.aiptv.tv.ui.AipTheme
 import se.aiptv.tv.ui.AppRoot
+import se.aiptv.tv.ui.AppVisible
 import se.aiptv.tv.ui.Nav
 import se.aiptv.tv.ui.Route
 
@@ -63,9 +64,18 @@ class MainActivity : ComponentActivity() {
         inPip = isInPictureInPictureMode
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppVisible.visible = true
+    }
+
+    // Appen syns inte längre: stoppa uppspelningen. Gäller även bild-i-bild – när man stänger
+    // det lilla fönstret (eller släcker skärmen) kommer onStop medan isInPictureInPictureMode
+    // fortfarande är sant, och då fortsatte strömmen tidigare att spelas osynligt och tömma batteriet.
     override fun onStop() {
         super.onStop()
-        if (!isInPictureInPictureMode && Player.req != null) {
+        AppVisible.visible = false
+        if (Player.req != null) {
             Player.stop()
             if (Nav.top == Route.Player) Nav.pop()
         }

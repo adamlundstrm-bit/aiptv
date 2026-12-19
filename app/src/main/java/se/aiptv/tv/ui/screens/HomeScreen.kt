@@ -348,7 +348,7 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
     var manualAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(items.size, paused, manualAt) {
         if (items.size < 2 || paused) return@LaunchedEffect
-        while (true) { delay(10_000); idx = (idx + 1) % items.size }
+        while (true) { delay(10_000); se.aiptv.tv.ui.AppVisible.await(); idx = (idx + 1) % items.size }
     }
     fun go(delta: Int) { if (items.isNotEmpty()) { idx = ((idx + delta) % items.size + items.size) % items.size; manualAt = System.currentTimeMillis() } }
     val h = items.getOrNull(idx)

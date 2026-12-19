@@ -75,7 +75,7 @@ fun DartScreen() {
     DisposableEffect(Unit) { TopBarDown.target = firstFr; onDispose { if (TopBarDown.target === firstFr) TopBarDown.target = null } }
     // Klockan tickar varje minut så att "Live" och "Idag" stämmer, och schemat hämtas om var tionde minut medan fliken är öppen.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { Darts.load(); now = System.currentTimeMillis(); delay(60_000) } }
+    LaunchedEffect(Unit) { while (true) { se.aiptv.tv.ui.AppVisible.await(); Darts.load(); now = System.currentTimeMillis(); delay(60_000) } }
 
     val feed = Darts.feed
     val zone = ZoneId.systemDefault()
