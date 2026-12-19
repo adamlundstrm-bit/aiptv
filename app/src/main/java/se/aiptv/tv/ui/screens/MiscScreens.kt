@@ -584,7 +584,8 @@ fun SettingsScreen() {
                     Store.edit { settings.mergeDupes = v == "on" }; scope.launch { Library.reloadLive() }
                 }
                 Choice("Högsta kvalitet att välja automatiskt", listOf("0" to "Ingen gräns", "3" to "Max FHD", "2" to "Max HD (svagt nät)"), s.maxQ.toString()) { v -> Store.edit { settings.maxQ = v.toInt() } }
-                Choice("Buffert för live-TV", listOf("1000" to "Kort 1 s", "1500" to "Normal 1,5 s", "3000" to "Lång 3 s", "5000" to "Extra lång 5 s"), s.liveCaching.toString()) { v -> Store.edit { settings.liveCaching = v.toInt() } }
+                // Live kommer i realtid, så bufferten byggs bara upp vid start: längre buffert = längre start och mer efter direkt, men tål avbrott.
+                Choice("Buffert för live-TV (längre tål korta avbrott, t.ex. satellit)", listOf("1000" to "Kort 1 s", "1500" to "Normal 1,5 s", "3000" to "Lång 3 s", "5000" to "Extra lång 5 s", "10000" to "Ostabilt nät 10 s", "20000" to "Satellit 20 s"), s.liveCaching.toString()) { v -> Store.edit { settings.liveCaching = v.toInt() } }
                 TvTextField(order, { order = it }, "Kategoriordning (prefix, först till vänster)", Modifier.widthIn(max = 460.dp))
                 PillButton("Spara ordning", { Store.edit { settings.catOrder = order.replace(" ", "").uppercase() }; scope.launch { Library.loadAll() }; Toast.show("Kategorierna sorteras om") })
             }
