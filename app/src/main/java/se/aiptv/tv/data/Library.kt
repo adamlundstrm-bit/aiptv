@@ -17,8 +17,25 @@ class LiveLib(val cats: List<Category>, val channels: List<Channel>) {
 class VodLib(val cats: List<Category>, val items: List<Vod>) {
     val byId = items.associateBy { it.id }
     val catById = cats.associateBy { it.id }
-    /** Alla versioner av samma film (SE, SCA, 4K, HD …) grupperade på rensad titel. */
-    val byTitle: Map<String, List<Vod>> by lazy { items.groupBy { MetaRepo.cleanTitle(it.name).lowercase() } }
+    /** Alla versioner av samma film (SE, SCA, 4K, HD …) grupperade på rensad titel, och på TMDB-id när leverantören har det. */
+    val byTitle: Map<String, List<Vod>> by lazy { items.groupBy { Versions.titleKey(it.name, it.year) } }
+    val byTmdb: Map<String, List<Vod>> by lazy { items.filter { it.tmdb != null }.groupBy { it.tmdb!! } }
+
+    /** Alla filer med samma film, oavsett språk och kategori. */
+    fun versionsOf(v: Vod): List<Vod> {
+        val same = (listOf(v) + byTitle[Versions.titleKey(v.name, v.year)].orEmpty().filter { Versions.sameFilm(v, it) })
+        return (same + same.mapNotNull { it.tmdb }.distinct().flatMap { byTmdb[it].orEmpty() }).distinctBy { it.id }
+    }
+
+    /**
+     * Kategorierna filmen går att spela från: SE, SCA, övriga Norden och sist andra språk. En fil som ligger i flera
+     * kategorier ger ett val per kategori. [hidden] = dolda kategorier (barnprofil/inställningar).
+     */
+    fun sourcesOf(v: Vod, hidden: Set<String>? = null): List<Source> = versionsOf(v).flatMap { x ->
+        val cs = x.cats.mapNotNull { catById[it] }
+        if (cs.isEmpty()) listOf(Source(x, null, Library.versionLabel(x), Library.langOf(x.name, x.cats, catById)))
+        else cs.filter { hidden == null || it.id !in hidden }.map { c -> Source(x, c.id, Library.catLabel(c), Library.langOf(x.name, listOf(c.id), catById)) }
+    }.sortedWith(compareBy({ Library.nordicRank(it.lang) }, { rank[it.catId] ?: 9999 })).ifEmpty { listOf(Library.sourceFor(v)) }
     // Räknas ut en gång vid inläsning (i bakgrunden) – inte varje gång skärmen ritas.
     private val rank = cats.withIndex().associate { it.value.id to it.index }
     /** Bara SE/SCA – startsidans rader och topplistor visar aldrig något annat språk. */
@@ -67,7 +84,7 @@ object Library {
                 loadVod(a, force, quick)
                 loadSeries(a, force, quick)
                 // Register som bara behövs senare byggs nu i bakgrunden, efter att startsidan visats.
-                vod?.let { v -> v.byTitle; v.uhd; v.topRated }
+                vod?.let { v -> v.byTitle; v.byTmdb; v.uhd; v.topRated }
             }
         } catch (e: OutOfMemoryError) {
             live = null; vod = null; series = null; System.gc()
@@ -196,29 +213,25 @@ object Library {
     /** 0 = SE, 1 = SCA/Norden, 2 = NO/DK/FI, 9 = annat (t.ex. PL) – som inte ska väljas. */
     fun nordicRank(lang: String): Int = when (lang) { "SE" -> 0; "SCA", "NORDIC" -> 1; "NO", "DK", "FI" -> 2; else -> 9 }
 
-    /** Svenska/skandinaviska versioner av filmen, SE först, HD före 4K. Bara filmen själv om inga finns. */
-    fun versionsOf(v: Vod): List<Vod> {
-        val l = vod ?: return listOf(v)
-        val yr = v.year.toIntOrNull()
-        val all = (l.byTitle[MetaRepo.cleanTitle(v.name).lowercase()] ?: listOf(v)).filter { o ->
-            val oy = o.year.toIntOrNull(); yr == null || oy == null || kotlin.math.abs(oy - yr) <= 1
-        }
-        val nordic = all.filter { nordicRank(vodLang(it)) < 9 && allowed(it.cats, l.cats) }
-        return nordic.ifEmpty { listOf(v) }.sortedWith(compareBy<Vod>({ nordicRank(vodLang(it)) }, { if (isUhd(it)) 1 else 0 })).distinctBy { it.id }
+    /** Alla kategorier filmen går att spela från (inte dolda), SE först. Alltid minst en. */
+    fun sourcesOf(v: Vod): List<Source> = vod?.let { it.sourcesOf(v, hiddenIds(it.cats)) } ?: listOf(sourceFor(v))
+
+    /** Källan för en viss filmfil: kategorin man valde senast om filen ligger där, annars filens första kategori. */
+    fun sourceFor(v: Vod): Source {
+        val cats = v.cats.mapNotNull { vod?.catById?.get(it) }
+        val c = cats.firstOrNull { it.id == lastVodCat } ?: cats.firstOrNull()
+        return Source(v, c?.id, c?.let { catLabel(it) } ?: versionLabel(v), langOf(v.name, listOfNotNull(c?.id), vod?.catById))
     }
 
     fun versionLabel(v: Vod): String = vodLang(v).ifBlank { "Okänt språk" } + " · " + if (isUhd(v)) "4K" else "HD"
 
-    /** Kategorin filmen ligger i hos leverantören, t.ex. "SE-4K" eller "SE | Filmer". Tom om den saknas. */
-    fun vodCatName(v: Vod): String = v.cats.firstNotNullOfOrNull { vod?.catById?.get(it)?.name }?.let { Dedupe.normSup(it).trim().replace(Regex("\\s+"), " ") } ?: ""
+    /** Leverantörens namn på kategorin, t.ex. "SE-4K" eller "SE | Filmer". */
+    internal fun catLabel(c: Category): String = Dedupe.normSup(c.name).trim().replace(Regex("\\s+"), " ").ifBlank { c.name }
 
-    /** Namnet på källan i väljaren: leverantörens kategori, med 4K/HD tillagt om kategorin inte redan säger det. */
-    fun sourceLabel(v: Vod): String {
-        val cat = vodCatName(v)
-        if (cat.isBlank()) return versionLabel(v)
-        return if (UHD.containsMatchIn(cat) || Regex("(?<![A-Za-z])(FHD|HD|SD)(?![A-Za-z])", RegexOption.IGNORE_CASE).containsMatchIn(cat)) cat
-        else cat + " · " + if (isUhd(v)) "4K" else "HD"
-    }
+    /** Kategorin man senast valde att spela en film från. */
+    var lastVodCat: String?
+        get() = Store.d.srcPref["vodcat"]
+        set(id) { if (id != null && id != lastVodCat) Store.edit { Store.d.srcPref["vodcat"] = id } }
 
     fun vodAllowed(v: Vod): Boolean = vod?.let { allowed(v.cats, it.cats) } ?: true
 

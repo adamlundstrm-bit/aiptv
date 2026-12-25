@@ -356,9 +356,10 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
     val h = items.getOrNull(idx)
     var meta by remember(h) { mutableStateOf<Meta?>(null) }
     // Källväljaren håller kvar titel och bild även om toppkortet hinner rotera vidare under tiden.
-    var pick by remember { mutableStateOf<Triple<List<Vod>, String, String?>?>(null) }
-    pick?.let { (vs, title, bg) ->
-        SourcePicker(vs, title, false, onPick = { x -> pick = null; Actions.playMovie(x, x.ext, false, bg) }, onDismiss = { pick = null })
+    var pick by remember { mutableStateOf<Triple<Vod, String, String?>?>(null) }
+    val sources = rememberSources(h?.vod)
+    pick?.let { (v, title, bg) ->
+        SourcePicker(v, title, false, onPick = { x -> pick = null; Actions.playMovie(x, x.ext, false, bg) }, onDismiss = { pick = null })
     }
     // Affischen används bara som reserv: vänta kort på den riktiga bakgrundsbilden (oftast sparad på TV:n)
     // så att toppkortet inte först visar en uppförstorad affisch och sedan byter bild.
@@ -402,10 +403,11 @@ private fun HeroCarousel(items: List<HeroItem>, playFr: FocusRequester, onFocus:
                 val v = h.vod
                 if (v != null) {
                     val r = Store.d.resume["m${v.id}"]
-                    // Finns filmen i flera källor (SE-4K, SE …) får man välja; fortsätter man en film spelas samma källa som förra gången.
+                    // Finns filmen i flera kategorier (SE-4K, SE …) får man välja; fortsätter man en film spelas samma fil som förra gången.
                     PillButton(if (r != null) "Fortsätt" else "Spela", {
-                        val vs = if (r != null) listOf(v) else Library.versionsOf(v)
-                        if (vs.size > 1) pick = Triple(vs, meta?.title?.ifBlank { null } ?: h.title, meta?.backdrop ?: h.backdrop) else Actions.playMovie(v, v.ext, false, meta?.backdrop ?: h.backdrop)
+                        val only = if (r != null) v else sources?.singleOrNull()?.vod
+                        if (only != null) Actions.playMovie(only, only.ext, false, meta?.backdrop ?: h.backdrop)
+                        else pick = Triple(v, meta?.title?.ifBlank { null } ?: h.title, meta?.backdrop ?: h.backdrop)
                     }, primary = true, focusRequester = playFr,
                         leading = { Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF0A0B0F)) })
                     PillButton("Mer info", { Nav.push(Route.MovieDetail(v)) })
