@@ -66,6 +66,7 @@ data class Settings(
     var subMode: String = "auto",          // "auto" = som på TV:n, "off" = av som standard
     var subLangs: String = "sv,en",
     var liveCaching: Int = 1500,
+    var multiConn: Boolean = true,         // film/serier hämtas över flera anslutningar (snabbare över satellit)
     var autoNext: Boolean = true,
     var mergeDupes: Boolean = true,
     var maxQ: Int = 0,                     // 0 = ingen gräns, 3 = FHD, 2 = HD
