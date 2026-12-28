@@ -80,6 +80,8 @@ object Xtream {
     fun episodeUrl(a: Account, id: String, ext: String) = "${base(a)}/series/${enc(a.user)}/${enc(a.pass)}/$id.$ext"
 
     var serverTimeZone: TimeZone = TimeZone.getDefault()
+    /** Kontots max antal samtidiga anslutningar (null = okänt, 0 = obegränsat). */
+    @Volatile var maxConnections: Int? = null
 
     /** Catch-up: spela en sändning från början (kräver att leverantören sparar arkiv). */
     fun timeshiftUrl(a: Account, id: Int, start: Long, durationMin: Int): String {
@@ -93,6 +95,7 @@ object Xtream {
         val s = j.optJSONObject("server_info")
         val tz = s?.optString("timezone")?.takeIf { it.isNotBlank() }
         if (tz != null) serverTimeZone = TimeZone.getTimeZone(tz)
+        maxConnections = u.optString("max_connections").toIntOrNull()
         val auth = u.opt("auth")?.toString() == "1"
         val status = u.optString("status", "")
         return AccountInfo(

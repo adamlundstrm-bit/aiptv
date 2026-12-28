@@ -62,6 +62,16 @@ internal val VOD_RESUME_DELAYS = longArrayOf(1000, 2000, 4000, 6000, 8000, 10_00
 internal fun shouldResumeVod(atMs: Long, lengthMs: Long, tries: Int): Boolean =
     tries < VOD_RESUME_DELAYS.size && atMs > 5_000 && lengthMs > 0 && atMs < lengthMs - 60_000
 
+/** Hur många anslutningar StreamProxy får använda, utifrån kontots gräns (0 = obegränsat, okänt = 2). */
+internal fun proxyWorkers(maxCons: Int?): Int = when {
+    maxCons == null -> 2
+    maxCons <= 0 -> StreamProxy.MAX_WORKERS
+    else -> maxCons.coerceAtMost(StreamProxy.MAX_WORKERS)
+}
+
+/** Medelbithastighet (bit/s) som filmen kräver. */
+internal fun neededBps(bytes: Long, lengthMs: Long): Long = if (bytes > 0 && lengthMs > 0) bytes * 8000 / lengthMs else 0
+
 object Player {
     // VLC-motorn är tung att starta (laddar stora inbyggda bibliotek). Den startas därför i bakgrunden
     // efter att appen visats, och skapas direkt bara om man hinner trycka på Spela innan dess.
@@ -104,6 +114,8 @@ object Player {
     /** Gånger en film/serie återupptagits i rad efter att strömmen brutits mitt i. */
     private var vodResumes = 0
     private var vodResumeAt = 0L
+    /** Spelas via StreamProxy (flera anslutningar). */
+    private var proxied = false
     private var stall = 0
     private var lastTime = -1L
     // Avkodning: upptäck att bilden står still medan ljudet går (TV:n hinner inte avkoda, t.ex. 4K HEVC).
@@ -170,6 +182,7 @@ object Player {
             if (req === r && c != null) creditsMs = c
         }
         srcIdx = 0; retries = 0; reconnecting = false; vodResumes = 0; vodResumeAt = 0
+        StreamProxy.workers = proxyWorkers(se.aiptv.tv.data.Xtream.maxConnections)
         timeMs = 0; lengthMs = 0; paused = false
         setMsg(Msg.Loading, "Laddar…")
         start(r.startAt)
@@ -182,7 +195,10 @@ object Player {
         lastShown = -1; lastAudio = -1; frozen = 0
         playStart = System.currentTimeMillis()
         subJobs.forEach { it.cancel() }; subJobs.clear()
-        val url = r.urls.getOrNull(srcIdx) ?: r.urls.first()
+        val src = r.urls.getOrNull(srcIdx) ?: r.urls.first()
+        proxied = r.kind != "live" && Store.settings.multiConn
+        val url = if (proxied) StreamProxy.wrap(src) else src
+        proxied = proxied && url != src
         try {
             val m = Media(vlc, Uri.parse(url))
             m.setHWDecoderEnabled(true, forceHw)
@@ -273,8 +289,18 @@ object Player {
         if (req == null) return
         if (cache < 100f) {
             if (msg == Msg.None || msg == Msg.Info || msg == Msg.Loading)
-                setMsg(if (started) Msg.Info else Msg.Loading, (if (started) "Buffrar… " else "Laddar… ") + cache.toInt() + " %")
+                setMsg(if (started) Msg.Info else Msg.Loading, (if (started) "Buffrar… " else "Laddar… ") + cache.toInt() + " %" + netInfo())
         } else if (msg == Msg.Info || (started && msg == Msg.Loading)) setMsg(Msg.None, "")
+    }
+
+    /** " · nätet 12 Mbit/s, filmen behöver 25" – visar om nätet hänger med (bara via StreamProxy). */
+    private fun netInfo(): String {
+        if (!proxied) return ""
+        val speed = StreamProxy.speedBps
+        if (speed <= 0) return ""
+        val need = neededBps(StreamProxy.totalBytes, lengthMs)
+        return " · nätet ${speed / 1_000_000} Mbit/s" + (if (need > 0) ", filmen behöver ${(need + 999_999) / 1_000_000}" else "") +
+            " (${StreamProxy.activeWorkers} anslutn.)"
     }
 
     private fun onEndOrError(error: Boolean) {
