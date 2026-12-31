@@ -116,8 +116,24 @@ object Player {
     private var vodResumeAt = 0L
     /** Spelas via StreamProxy (flera anslutningar). */
     private var proxied = false
+    /** Inget startade: servern kan neka vår identitet (User-Agent). Prova nästa; den som fungerar sparas. */
+    private fun tryNextUa(): Boolean {
+        val r = req ?: return false
+        if (started || reconnecting) return reconnecting
+        if (uaTried >= se.aiptv.tv.data.USER_AGENTS.size - 1) return false
+        uaTried++
+        Store.edit { settings.uaIdx = (settings.uaIdx + 1).mod(se.aiptv.tv.data.USER_AGENTS.size) }
+        Log.i("Strömmen: startade inte, provar identitet ${Store.settings.uaIdx}")
+        srcIdx = 0; reconnecting = true
+        setMsg(Msg.Loading, "Försöker igen…")
+        scope.launch { delay(300); if (req === r) start(if (r.live) 0.0 else r.startAt) else reconnecting = false }
+        return true
+    }
+
     /** Filmen startade inte via StreamProxy: kör den direkt mot servern i stället (gäller den här filmen). */
     private var directOnly = false
+    /** Hur många andra identiteter som provats för den här uppspelningen. */
+    private var uaTried = 0
     private var stall = 0
     private var lastTime = -1L
     // Avkodning: upptäck att bilden står still medan ljudet går (TV:n hinner inte avkoda, t.ex. 4K HEVC).
@@ -183,7 +199,7 @@ object Player {
             val c = se.aiptv.tv.data.IntroDb.creditsStart(r.tmdbId, r.season, r.episode)
             if (req === r && c != null) creditsMs = c
         }
-        srcIdx = 0; retries = 0; reconnecting = false; vodResumes = 0; vodResumeAt = 0; directOnly = false
+        srcIdx = 0; retries = 0; reconnecting = false; vodResumes = 0; vodResumeAt = 0; directOnly = false; uaTried = 0
         StreamProxy.workers = proxyWorkers(se.aiptv.tv.data.Xtream.maxConnections)
         timeMs = 0; lengthMs = 0; paused = false
         setMsg(Msg.Loading, "Laddar…")
@@ -309,12 +325,14 @@ object Player {
         val r = req ?: return
         if (r.live) {
             if (!started && tryNextSource()) return
+            if (!started && tryNextUa()) return
             reconnect(); return
         }
         // Nätet föll bort mitt i: VLC ser det som slut/fel när bufferten tagit slut. Fortsätt där vi var i stället.
         if (resumeVod()) return
         // Gick inte att starta via flera anslutningar: försök en gång direkt mot servern, som före StreamProxy.
         if (error && tryDirect()) return
+        if (!started && tryNextUa()) return
         if (error) { setMsg(Msg.Error, "Det gick inte att spela upp. Filen kan saknas på servern just nu."); return }
         saveProgress(true, ended = true)
         onEnded?.invoke(r)
@@ -408,7 +426,7 @@ object Player {
                     val limit = if (r.live && srcIdx + 1 < r.urls.size) 12_000 else 25_000
                     if (System.currentTimeMillis() - playStart > limit && msg != Msg.Error) {
                         if (r.live) { if (!tryNextSource()) reconnect() }
-                        else if (!resumeVod() && !tryDirect()) setMsg(Msg.Error, "Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
+                        else if (!resumeVod() && !tryDirect() && !tryNextUa()) setMsg(Msg.Error, "Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
                     }
                     continue
                 }
