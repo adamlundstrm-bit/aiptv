@@ -43,14 +43,17 @@ object StreamProxy {
     private val urls = ConcurrentHashMap<String, String>()
     private val seq = AtomicInteger()
     private var server: ServerSocket? = null
+    private var acceptThread: Thread? = null
 
     /** Ger en lokal adress som VLC kan spela; vid fel den ursprungliga. */
     @Synchronized fun wrap(url: String): String {
         if (!url.startsWith("http://") && !url.startsWith("https://")) return url
         return try {
+            // Har servern dött (t.ex. efter dagar i bakgrunden) startas en ny – annars pekar alla filmer på en stängd port.
+            if (server?.isClosed == true || acceptThread?.isAlive == false) { try { server?.close() } catch (_: Exception) {}; server = null }
             val s = server ?: ServerSocket(0, 16, InetAddress.getByName("127.0.0.1")).also { srv ->
                 server = srv
-                thread(name = "stream-proxy", isDaemon = true) { accept(srv) }
+                acceptThread = thread(name = "stream-proxy", isDaemon = true) { accept(srv) }
             }
             val token = "s" + seq.incrementAndGet()
             if (urls.size > 8) urls.keys.sortedBy { it.drop(1).toIntOrNull() ?: 0 }.take(urls.size - 8).forEach { urls.remove(it) }
@@ -62,7 +65,13 @@ object StreamProxy {
 
     private fun accept(srv: ServerSocket) {
         while (true) {
-            val sock = try { srv.accept() } catch (e: Exception) { Log.e(e); return }
+            val sock = try { srv.accept() } catch (e: Exception) {
+                Log.e(e)
+                if (srv.isClosed) return
+                // Tillfälligt fel (t.ex. för många öppna filer): vänta och fortsätt i stället för att ge upp för gott.
+                try { Thread.sleep(200) } catch (_: InterruptedException) { return }
+                continue
+            }
             thread(name = "stream-proxy-conn", isDaemon = true) { try { sock.use { serve(it) } } catch (_: Exception) {} }
         }
     }

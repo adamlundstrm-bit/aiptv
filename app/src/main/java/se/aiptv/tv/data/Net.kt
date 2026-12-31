@@ -16,7 +16,13 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
-const val USER_AGENT = "VLC/3.0.21 LibVLC/3.0.21"
+/** Identiteter att visa IPTV-servern. Nekar servern en (t.ex. spärrar VLC) provar spelaren nästa och minns den som fungerar. */
+val USER_AGENTS = listOf(
+    "VLC/3.0.21 LibVLC/3.0.21",
+    "okhttp/4.12.0",
+    "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+)
+val USER_AGENT: String get() = USER_AGENTS[Store.settings.uaIdx.mod(USER_AGENTS.size)]
 
 object Net {
     lateinit var cacheDir: File; private set
