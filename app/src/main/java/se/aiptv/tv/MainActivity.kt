@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
     // Hemknappen under uppspelning: fortsätt i bild-i-bild.
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Nav.top == Route.Player && Player.req != null && Player.mp.isPlaying) {
+        if (Nav.top == Route.Player && Player.req != null && Player.isPlaying) {
             try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) } catch (_: Exception) {}
         }
     }

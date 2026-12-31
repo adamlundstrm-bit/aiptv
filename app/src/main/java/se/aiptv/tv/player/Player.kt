@@ -1,7 +1,6 @@
 package se.aiptv.tv.player
 
 import android.content.Context
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,16 +14,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.videolan.libvlc.LibVLC
-import org.videolan.libvlc.Media
-import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.interfaces.IMedia
-import org.videolan.libvlc.util.VLCVideoLayout
 import se.aiptv.tv.data.Channel
 import se.aiptv.tv.data.Log
 import se.aiptv.tv.data.SrcStat
 import se.aiptv.tv.data.Store
-import se.aiptv.tv.data.USER_AGENT
 
 class PlayRequest(
     val kind: String,                 // "live", "movie", "series"
@@ -52,9 +45,6 @@ enum class Msg { None, Loading, Info, Error, Countdown, Finished }
 
 class Track(val id: Int, val name: String, val info: String)
 
-/** VLC-spelaren. En instans för hela appen. */
-/** Förläsning för film/serier i KiB (VLC:s prefetch, standard 16 MiB). */
-internal const val VOD_READ_AHEAD_KIB = 128 * 1024
 /** Väntetid före varje nytt försök att återuppta en bruten film/serie. */
 internal val VOD_RESUME_DELAYS = longArrayOf(1000, 2000, 4000, 6000, 8000, 10_000, 10_000)
 
@@ -72,14 +62,35 @@ internal fun proxyWorkers(maxCons: Int?): Int = when {
 /** Medelbithastighet (bit/s) som filmen kräver. */
 internal fun neededBps(bytes: Long, lengthMs: Long): Long = if (bytes > 0 && lengthMs > 0) bytes * 8000 / lengthMs else 0
 
+/** Spelaren. En instans för hela appen. Själva uppspelningen görs av en [PlayerEngine] (VLC eller ExoPlayer). */
 object Player {
-    // VLC-motorn är tung att starta (laddar stora inbyggda bibliotek). Den startas därför i bakgrunden
-    // efter att appen visats, och skapas direkt bara om man hinner trycka på Spela innan dess.
     private lateinit var appCtx: Context
-    @Volatile private var _vlc: LibVLC? = null
-    private var _mp: MediaPlayer? = null
-    private val vlc: LibVLC get() = _vlc ?: createVlc()
-    val mp: MediaPlayer get() = _mp ?: createMp()
+    // Byts ut i testerna (VLC:s inbyggda bibliotek går inte att ladda där).
+    internal var makeVlc: (Context, EngineEvents) -> PlayerEngine = ::VlcEngine
+    internal var makeExo: (Context, EngineEvents) -> PlayerEngine? = ::createExoEngine
+    private val vlc: PlayerEngine by lazy { Events().let { ev -> makeVlc(appCtx, ev).also { ev.of = it } } }
+    /** ExoPlayer, null där den inte finns (Windows). Skapas först när den ska användas. */
+    private val exo: PlayerEngine? by lazy {
+        try { Events().let { ev -> makeExo(appCtx, ev)?.also { ev.of = it } } } catch (e: Throwable) { Log.e(e); null }
+    }
+    /** Motorn som används just nu. */
+    private var engine: PlayerEngine? = null
+    private val eng: PlayerEngine get() = engine ?: vlc.also { engine = it }
+    private var layout: VideoLayout? = null
+    /** Spelar (eller buffrar), alltså inte pausad eller stoppad. */
+    val isPlaying: Boolean get() = engine?.isPlaying ?: false
+
+    /** Uppspelningen har gått över till VLC (gäller den här kanalen/filmen). */
+    private var onlyVlc = false
+    /** Källor som ExoPlayer inte klarade: börja direkt med VLC nästa gång (tills appen startas om). */
+    private val vlcSources = LinkedHashSet<String>()
+    /** Senaste starterna, t.ex. "ExoPlayer 0,9 s" – visas i Inställningar så att spelarna går att jämföra. */
+    var starts by mutableStateOf<List<String>>(emptyList()); private set
+    private var pressedAt = 0L
+    /** Den här källan har spelat någon gång sedan man tryckte på den. */
+    private var playedOnce = false
+    private var subDelayUs = 0L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var watchdog: Job? = null
     private val subJobs = mutableListOf<Job>()
@@ -135,7 +146,7 @@ object Player {
     /** Hur många andra identiteter som provats för den här uppspelningen. */
     private var uaTried = 0
     private var stall = 0
-    private var lastTime = -1L
+    private var lastTime = -1L; private var lastBuffered = -1L
     // Avkodning: upptäck att bilden står still medan ljudet går (TV:n hinner inte avkoda, t.ex. 4K HEVC).
     var decodeIssue by mutableStateOf<String?>(null)
     private var forceHw = false
@@ -151,41 +162,64 @@ object Player {
 
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
-        Thread({
-            try { createVlc() } catch (e: Throwable) { Log.e(e); return@Thread }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { try { createMp() } catch (e: Throwable) { Log.e(e) } }
-        }, "vlc-init").start()
+        (vlc as? VlcEngine)?.warmUp()
     }
 
-    @Synchronized private fun createVlc(): LibVLC =
-        _vlc ?: LibVLC(appCtx, arrayListOf("--http-reconnect", "--avcodec-threads=0")).also { _vlc = it }
+    /** Det motorerna meddelar. En motor som inte längre används ignoreras. */
+    private class Events : EngineEvents {
+        var of: PlayerEngine? = null
+        private val active get() = of != null && of === engine
+        override fun onPlaying() { if (active) Player.onPlaying() }
+        override fun onPaused() { if (active) { paused = true; saveProgress(true) } }
+        override fun onFirstFrame() { if (active) Player.onFirstFrame() }
+        override fun onEnd(end: PlayEnd) { if (active) onEndOrError(end) }
+        override fun onBuffering(percent: Float) { if (active) Player.onBuffering(percent) }
+        override fun onTracks() { if (active) scheduleSubs(400) }
+        override fun onTime(ms: Long) { if (active) { timeMs = ms; tickProgress() } }
+        override fun onLength(ms: Long) { if (active) lengthMs = ms }
+    }
 
-    @Synchronized private fun createMp(): MediaPlayer {
-        _mp?.let { return it }
-        val p = MediaPlayer(vlc)
-        p.setEventListener { e ->
-            when (e.type) {
-                MediaPlayer.Event.Playing -> onPlaying()
-                MediaPlayer.Event.Paused -> { paused = true; saveProgress(true) }
-                MediaPlayer.Event.EndReached -> onEndOrError(false)
-                MediaPlayer.Event.EncounteredError -> onEndOrError(true)
-                MediaPlayer.Event.Buffering -> onBuffering(e.buffering)
-                MediaPlayer.Event.ESAdded -> scheduleSubs(400)
-                MediaPlayer.Event.TimeChanged -> { timeMs = e.timeChanged; tickProgress() }
-                MediaPlayer.Event.LengthChanged -> lengthMs = e.lengthChanged
-            }
+    fun attach(l: VideoLayout) { layout = l; eng.attach(l) }
+
+    fun detach() { layout = null; engine?.detach() }
+
+    /** Byter motor och flyttar med videoytan. */
+    private fun use(e: PlayerEngine) {
+        val old = engine
+        if (old === e) return
+        engine = e
+        old?.stop(); old?.detach()
+        layout?.let { e.attach(it) }
+    }
+
+    /**
+     * Går över från ExoPlayer till VLC på samma ställe, för resten av den här kanalen/filmen.
+     * false om VLC redan används. [unsupported]: formatet är problemet, så börja med VLC nästa gång också.
+     */
+    private fun toVlc(why: String, unsupported: Boolean = false, atMs: Long = -1L): Boolean {
+        val r = req ?: return false
+        val e = engine
+        if (e == null || e === vlc || onlyVlc) return false
+        onlyVlc = true
+        if (unsupported) {
+            if (vlcSources.size > 200) vlcSources.clear()
+            vlcSources += r.urls.getOrNull(srcIdx) ?: r.urls.first()
         }
-        _mp = p
-        return p
+        if (reconnecting) return true // ett nytt försök är redan på väg, och det tar VLC
+        Log.i("Spelaren: byter från ${e.name} till VLC ($why)")
+        val now = maxOf(timeMs, vodResumeAt)
+        val at = if (r.live) 0.0 else if (atMs >= 0) atMs / 1000.0 else if (now > 0) now / 1000.0 else r.startAt
+        e.stop()
+        retries = 0; reconnecting = true; playStart = System.currentTimeMillis()
+        setMsg(Msg.Loading, "Byter till VLC…")
+        // Kort väntan så att servern hinner släppa den gamla anslutningen (kontots gräns).
+        scope.launch { delay(300); if (req === r) start(at) else reconnecting = false }
+        return true
     }
 
-    fun attach(layout: VLCVideoLayout) {
-        try { mp.attachViews(layout, null, true, false) } catch (e: Exception) { Log.e(e) }
-    }
-
-    fun detach() {
-        try { _mp?.detachViews() } catch (e: Exception) { Log.e(e) }
-    }
+    /** ExoPlayer används just nu, och man kan byta till VLC. */
+    val canSwitchToVlc: Boolean get() = engine != null && engine !== vlc && !onlyVlc && req != null
+    fun switchToVlc() { toVlc("valt för hand", unsupported = true) }
 
     // ---------- Uppspelning ----------
     fun play(r: PlayRequest) {
@@ -194,6 +228,7 @@ object Player {
         req = r
         subDelaySec = 0f
         creditsMs = -1L
+        onlyVlc = false; playedOnce = false; subDelayUs = 0L; pressedAt = System.currentTimeMillis()
         decodeIssue = null; forceHw = false
         if (r.next != null && !r.tmdbId.isNullOrBlank() && r.season > 0 && r.episode > 0) scope.launch {
             val c = se.aiptv.tv.data.IntroDb.creditsStart(r.tmdbId, r.season, r.episode)
@@ -218,24 +253,12 @@ object Player {
         val url = if (proxied) StreamProxy.wrap(src) else src
         proxied = proxied && url != src
         try {
-            val m = Media(vlc, Uri.parse(url))
-            m.setHWDecoderEnabled(true, forceHw)
-            // Om TV:n ändå avkodar i mjukvara: hoppa över det tyngsta steget så att bilden hänger med bättre.
-            m.addOption(":avcodec-skiploopfilter=4")
-            m.addOption(":avcodec-hurry-up")
-            m.addOption(":avcodec-fast")
-            m.addOption(":network-caching=" + if (r.live) Store.settings.liveCaching else 5000)
-            // Film/serier: läs i förväg så mycket nätet hinner (128 MiB ≈ 1–2 min HD) så att korta avbrott inte märks.
-            // Startar inte långsammare – start väntar bara på network-caching, resten fylls på i bakgrunden.
-            if (!r.live) m.addOption(":prefetch-buffer-size=$VOD_READ_AHEAD_KIB")
-            m.addOption(":http-user-agent=$USER_AGENT")
-            m.addOption(":http-reconnect")
-            if (startAt > 1) m.addOption(":start-time=" + String.format(java.util.Locale.US, "%.1f", startAt))
-            mp.media = m
-            m.release()
-            mp.play()
+            val x = if (Store.settings.player == "exo" && !onlyVlc && !forceHw && src !in vlcSources) exo else null
+            use(x ?: vlc)
+            eng.start(StartSpec(url, r.live, startAt, Store.settings.liveCaching, forceHw))
         } catch (e: Exception) {
-            Log.e(e); fail("Det gick inte att starta uppspelningen.")
+            Log.e(e)
+            if (!toVlc("start misslyckades", unsupported = true, atMs = (startAt * 1000).toLong())) fail("Det gick inte att starta uppspelningen.")
         }
     }
 
@@ -245,15 +268,16 @@ object Player {
         watchdog?.cancel()
         subJobs.forEach { it.cancel() }; subJobs.clear()
         req = null
-        try { _mp?.stop() } catch (e: Exception) { Log.e(e) }
+        engine?.stop()
         setMsg(Msg.None, "")
     }
 
     fun togglePause() {
         val r = req ?: return
         if (msg == Msg.Error) { retry(); return }
-        if (mp.isPlaying) mp.pause() else { mp.play(); paused = false }
-        if (!r.live) showOsd(if (mp.isPlaying) "Paus" else "Spelar")
+        val was = eng.isPlaying
+        if (was) eng.pause() else { eng.play(); paused = false }
+        if (!r.live) showOsd(if (was) "Paus" else "Spelar")
     }
 
     /** När man senast spolade – spelaren visar då tidslinjen längst ner i några sekunder. */
@@ -268,20 +292,25 @@ object Player {
     fun seek(sec: Int) {
         val r = req ?: return
         if (r.live) return
-        val len = mp.length
+        val len = eng.lengthMs
         val now = System.currentTimeMillis()
         val chained = now - seekAt < 1500 && seekBase >= 0
-        var t = ((if (chained) seekBase else mp.time) + sec * 1000L).coerceAtLeast(0)
+        var t = ((if (chained) seekBase else eng.timeMs) + sec * 1000L).coerceAtLeast(0)
         if (len > 0) t = t.coerceAtMost(len - 2000)
         seekTotal = if (chained) seekTotal + sec else sec
         seekBase = t; seekAt = now
-        mp.setTime(t)
+        jump(t)
+    }
+
+    private fun jump(t: Long) {
+        // Vissa filer går inte att spola i med ExoPlayer: fortsätt med VLC på den nya tiden.
+        if (!eng.seekTo(t)) toVlc("kan inte spola", unsupported = true, atMs = t)
         timeMs = t
     }
 
     fun seekTo(fraction: Float) {
-        val len = mp.length
-        if (len > 0) { val t = (len * fraction).toLong(); mp.setTime(t); timeMs = t }
+        val len = eng.lengthMs
+        if (len > 0) jump((len * fraction).toLong())
     }
 
     fun retry() {
@@ -293,13 +322,21 @@ object Player {
 
     private fun onPlaying() {
         if (req == null) return
-        started = true
+        started = true; playedOnce = true
         paused = false
         startedAt = System.currentTimeMillis()
         if (msg == Msg.Loading || msg == Msg.Info) setMsg(Msg.None, "")
+        if (subDelayUs != 0L) eng.setSubDelay(subDelayUs)
         // Undertextspåren (text-TV/DVB) dyker ofta upp en stund efter bilden – kolla flera gånger.
         listOf(300L, 1500L, 4000L, 9000L).forEach { scheduleSubs(it) }
         if (req?.live == true) measureSize(0)
+    }
+
+    private fun onFirstFrame() {
+        if (req == null || pressedAt == 0L) return
+        val sec = (System.currentTimeMillis() - pressedAt) / 1000.0
+        pressedAt = 0L
+        starts = (listOf(eng.name + String.format(java.util.Locale.US, " %.1f s", sec).replace('.', ',')) + starts).take(6)
     }
 
     private fun onBuffering(cache: Float) {
@@ -321,8 +358,11 @@ object Player {
             " (${StreamProxy.activeWorkers} anslutn.)"
     }
 
-    private fun onEndOrError(error: Boolean) {
+    private fun onEndOrError(end: PlayEnd) {
         val r = req ?: return
+        val error = end != PlayEnd.Ended
+        // ExoPlayer klarar inte formatet. (En livesändning som redan gått bra kan ha skadats av ett nätavbrott: anslut om först.)
+        if (end == PlayEnd.Unsupported && !(r.live && started && retries < 2) && toVlc("formatet stöds inte", unsupported = true)) return
         if (r.live) {
             if (!started && tryNextSource()) return
             if (!started && tryNextUa()) return
@@ -333,6 +373,7 @@ object Player {
         // Gick inte att starta via flera anslutningar: försök en gång direkt mot servern, som före StreamProxy.
         if (error && tryDirect()) return
         if (!started && tryNextUa()) return
+        if (error && toVlc("gick inte att spela")) return
         if (error) { fail("Det gick inte att spela upp. Filen kan saknas på servern just nu."); return }
         saveProgress(true, ended = true)
         onEnded?.invoke(r)
@@ -390,7 +431,7 @@ object Player {
             st.at = System.currentTimeMillis()
             Store.touch()
         }
-        srcIdx++
+        srcIdx++; playedOnce = false
         showOsd("Bytte till reservkälla")
         setMsg(Msg.Loading, "Byter till reservkälla…")
         start(0.0)
@@ -402,9 +443,11 @@ object Player {
         if (reconnecting) return
         retries++
         if (r.live && retries >= 3 && tryNextSource()) { retries = 0; return }
+        // Har kanalen redan spelat är det nätet som strular, och då hjälper inte VLC.
+        if (r.live && !playedOnce && retries >= 3 && toVlc("gick inte att starta")) return
         if (retries > 8) {
             fail("Strömmen bröts flera gånger i rad. Kanalen kan vara nere just nu.")
-            try { mp.stop() } catch (_: Exception) {}
+            engine?.stop()
             return
         }
         reconnecting = true
@@ -425,17 +468,18 @@ object Player {
                 if (!started) {
                     val limit = if (r.live && srcIdx + 1 < r.urls.size) 12_000 else 25_000
                     if (System.currentTimeMillis() - playStart > limit && msg != Msg.Error) {
-                        if (r.live) { if (!tryNextSource()) reconnect() }
-                        else if (!resumeVod() && !tryDirect() && !tryNextUa()) fail("Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
+                        if (r.live) { if (!tryNextSource() && !toVlc("startade inte i tid")) reconnect() }
+                        else if (!resumeVod() && !toVlc("startade inte i tid") && !tryDirect() && !tryNextUa()) fail("Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
                     }
                     continue
                 }
                 checkDecoding()
                 if (!r.live) { if (System.currentTimeMillis() - startedAt > 60_000) { vodResumes = 0; vodResumeAt = 0 }; continue }
                 // Fryst bild i 15 s: anslut om.
-                if (mp.isPlaying) {
-                    val t = mp.time
-                    if (t > 0 && t == lastTime) { if (++stall >= 5) { stall = 0; reconnect() } } else { stall = 0; lastTime = t }
+                if (eng.isPlaying) {
+                    // Buffrar den fortfarande (hämtat växer) är den inte fryst, t.ex. med 20 s livebuffert.
+                    val t = eng.timeMs; val buf = eng.bufferedMs
+                    if ((t > 0 || buf >= 0) && t == lastTime && buf == lastBuffered) { if (++stall >= 5) { stall = 0; reconnect() } } else { stall = 0; lastTime = t; lastBuffered = buf }
                     if (System.currentTimeMillis() - startedAt > 30_000) retries = 0
                 }
             }
@@ -444,17 +488,17 @@ object Player {
 
     /** Ljudet går men inga nya bilder visas i ~9 s: TV:n hinner inte avkoda videon. */
     private fun checkDecoding() {
-        if (decodeIssue != null || !mp.isPlaying) return
-        val st = try { mp.media?.stats } catch (_: Exception) { null } ?: return
-        val shown = st.displayedPictures; val audio = st.decodedAudio
+        if (decodeIssue != null || !eng.isPlaying) return
+        val st = eng.frames ?: return
+        val shown = st.shown; val audio = st.audio
         if (lastShown >= 0 && shown <= lastShown + 1 && audio > lastAudio) {
-            if (++frozen >= 3) decodeIssue = describeDecode()
+            if (++frozen >= 3 && !toVlc("bilden stod still", unsupported = true)) decodeIssue = describeDecode()
         } else frozen = 0
         lastShown = shown; lastAudio = audio
     }
 
     private fun describeDecode(): String {
-        val v = try { mp.currentVideoTrack } catch (_: Exception) { null }
+        val v = eng.video
         val h = v?.height ?: 0; val w = v?.width ?: 0
         val codec = (v?.codec ?: "").trim()
         val q = if (h >= 2000) "4K" else if (h > 0) "${h}p" else "videon"
@@ -468,7 +512,7 @@ object Player {
     fun retryForceHw() {
         val r = req ?: return
         forceHw = true; decodeIssue = null
-        val t = mp.time
+        val t = eng.timeMs
         start(if (t > 0) t / 1000.0 else r.startAt)
     }
 
@@ -485,7 +529,7 @@ object Player {
         scope.launch {
             delay(3000)
             if (req !== r || srcIdx != idx) return@launch
-            val v = try { mp.currentVideoTrack } catch (_: Exception) { null }
+            val v = eng.video
             if (v != null && v.height > 0) {
                 statFor(idx)?.let { st -> st.h = v.height; if (st.fails > 0) st.fails--; Store.touch() }
             } else if (tries < 3) measureSize(tries + 1)
@@ -500,7 +544,7 @@ object Player {
     private fun saveProgress(force: Boolean, ended: Boolean = false) {
         val r = req ?: return
         if (r.kind == "live" || r.rkey.isEmpty()) return
-        val d = (if (lengthMs > 0) lengthMs else mp.length).toDouble() / 1000.0
+        val d = (if (lengthMs > 0) lengthMs else eng.lengthMs).toDouble() / 1000.0
         val t = if (ended) d else timeMs / 1000.0
         if (d <= 0 || t <= 0) return
         if (force || !paused) onProgress?.invoke(r, t, d)
@@ -521,21 +565,10 @@ object Player {
     private val wordSplit = Regex("[^\\p{L}]+")
     private fun matches(text: String, al: List<String>) = text.lowercase().split(wordSplit).any { it.isNotEmpty() && it in al }
 
-    fun subTracks(): List<Track> {
-        val info = HashMap<Int, String>()
-        try {
-            val m = mp.media
-            if (m != null) for (i in 0 until m.trackCount) {
-                val t = m.getTrack(i) ?: continue
-                if (t.type == IMedia.Track.Type.Text) info[t.id] = "${t.language ?: ""} ${t.description ?: ""}"
-            }
-        } catch (e: Exception) { Log.e(e) }
-        return (mp.spuTracks ?: emptyArray()).filter { it.id >= 0 }.map { Track(it.id, it.name ?: "Spår ${it.id}", info[it.id] ?: "") }
-    }
-
-    fun audioTracks(): List<Track> = (mp.audioTracks ?: emptyArray()).filter { it.id >= 0 }.map { Track(it.id, it.name ?: "Spår ${it.id}", "") }
-    val currentSpu get() = try { mp.spuTrack } catch (_: Exception) { -1 }
-    val currentAudio get() = try { mp.audioTrack } catch (_: Exception) { -1 }
+    fun subTracks(): List<Track> = eng.subTracks
+    fun audioTracks(): List<Track> = eng.audioTracks
+    val currentSpu get() = eng.currentSub
+    val currentAudio get() = eng.currentAudio
 
     private fun isPlainTeletext(t: Track): Boolean {
         val s = (t.name + " " + t.info).lowercase()
@@ -554,23 +587,23 @@ object Player {
         val tracks = subTracks()
         if (tracks.isEmpty()) return
         // Live-TV (och "från början"): ingen automatisk text-TV-text – bara om man själv väljer den.
-        if (r.live || r.timeshift) { if (currentSpu >= 0) mp.setSpuTrack(-1); return }
+        if (r.live || r.timeshift) { if (currentSpu >= 0) eng.setSub(-1); return }
         val pref = Store.d.subPref[r.subKey]
         val s = Store.settings
-        if (pref == "off" || (pref == null && s.subMode == "off")) { if (currentSpu >= 0) mp.setSpuTrack(-1); return }
+        if (pref == "off" || (pref == null && s.subMode == "off")) { if (currentSpu >= 0) eng.setSub(-1); return }
         val order = listOfNotNull(pref) + s.subLangs.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val usable = tracks.filter { !isPlainTeletext(it) }
         for (code in order) {
             val al = aliasesFor(code)
             val hit = usable.firstOrNull { matches(it.name + " " + it.info, al) }
-            if (hit != null) { if (currentSpu != hit.id) mp.setSpuTrack(hit.id); return }
+            if (hit != null) { if (currentSpu != hit.id) eng.setSub(hit.id); return }
         }
     }
 
     fun chooseSub(t: Track?) {
         val r = req ?: return
         userSub = true
-        mp.setSpuTrack(t?.id ?: -1)
+        eng.setSub(t?.id ?: -1)
         val pref = if (t == null) "off" else aliases.entries.firstOrNull { matches(t.name + " " + t.info, it.value) }?.key
         // På live-TV gäller valet bara just nu, det sparas inte.
         if (!r.live && !r.timeshift) Store.edit {
@@ -579,15 +612,17 @@ object Player {
         showOsd(if (t == null) "Undertexter av" else "Undertext: ${t.name}")
     }
 
-    fun chooseAudio(t: Track) { mp.setAudioTrack(t.id); showOsd("Ljud: ${t.name}") }
+    fun chooseAudio(t: Track) { eng.setAudio(t.id); showOsd("Ljud: ${t.name}") }
 
     /** Undertextens förskjutning i sekunder (visas i menyn). */
     var subDelaySec by mutableFloatStateOf(0f); private set
 
     fun subDelay(delta: Double, reset: Boolean = false) {
         if (req == null) return
-        val nv = if (reset) 0L else mp.spuDelay + (delta * 1_000_000).toLong()
-        mp.setSpuDelay(nv)
+        val nv = if (reset) 0L else subDelayUs + Math.round(delta * 1_000_000)
+        subDelayUs = nv
+        // ExoPlayer kan inte förskjuta undertexter: fortsätt med VLC (förskjutningen sätts när den börjat spela).
+        if (!eng.setSubDelay(nv) && nv != 0L) toVlc("undertexten ska synkas")
         subDelaySec = (nv / 1_000_000.0).toFloat()
         showOsd(if (nv == 0L) "Undertext: ingen förskjutning" else "Undertext " + (if (nv > 0) "+" else "−") + String.format("%.1f", kotlin.math.abs(nv / 1_000_000.0)).replace('.', ',') + " s")
     }
