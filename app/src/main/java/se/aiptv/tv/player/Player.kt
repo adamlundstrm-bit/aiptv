@@ -127,9 +127,37 @@ object Player {
     private var vodResumeAt = 0L
     /** Spelas via StreamProxy (flera anslutningar). */
     private var proxied = false
+    /** HTTP-kod när servern uttryckligen nekar (t.ex. 403); då slutar vi försöka igen så att vi inte blir spärrade. */
+    @Volatile private var refusedCode = 0
+    private var refusalProbed = false
+
+    /** Första gången något inte startar: fråga servern en gång vad den svarar. */
+    private fun probeRefusal(r: PlayRequest) {
+        if (refusalProbed) return
+        refusalProbed = true
+        val src = r.urls.getOrNull(srcIdx) ?: r.urls.firstOrNull() ?: return
+        scope.launch {
+            val code = PlayDiag.status(src)
+            if (req !== r || started || !isRefusal(code)) return@launch
+            refusedCode = code
+            refuse()
+        }
+    }
+
+    /** Servern nekar: sluta helt, visa varför. */
+    private fun refuse(): Boolean {
+        if (refusedCode == 0) return false
+        Log.i("Strömmen: servern nekar ($refusedCode), slutar försöka")
+        reconnecting = false
+        try { engine?.stop() } catch (_: Exception) {}
+        if (msg != Msg.Error) fail("Leverantörens server nekar den här enheten (felkod $refusedCode). Det brukar vara en tillfällig spärr: stäng appen en stund och försök igen, eller kontakta leverantören.")
+        return true
+    }
+
     /** Inget startade: servern kan neka vår identitet (User-Agent). Prova nästa; den som fungerar sparas. */
     private fun tryNextUa(): Boolean {
         val r = req ?: return false
+        if (refuse()) return true
         if (started || reconnecting) return reconnecting
         if (uaTried >= se.aiptv.tv.data.USER_AGENTS.size - 1) return false
         uaTried++
@@ -234,7 +262,7 @@ object Player {
             val c = se.aiptv.tv.data.IntroDb.creditsStart(r.tmdbId, r.season, r.episode)
             if (req === r && c != null) creditsMs = c
         }
-        srcIdx = 0; retries = 0; reconnecting = false; vodResumes = 0; vodResumeAt = 0; directOnly = false; uaTried = 0
+        srcIdx = 0; retries = 0; reconnecting = false; vodResumes = 0; vodResumeAt = 0; directOnly = false; uaTried = 0; refusedCode = 0; refusalProbed = false
         StreamProxy.workers = proxyWorkers(se.aiptv.tv.data.Xtream.maxConnections)
         timeMs = 0; lengthMs = 0; paused = false
         setMsg(Msg.Loading, "Laddar…")
@@ -244,6 +272,7 @@ object Player {
 
     private fun start(startAt: Double) {
         val r = req ?: return
+        if (refusedCode != 0) { refuse(); return }
         started = false; stall = 0; lastTime = -1; reconnecting = false; userSub = false
         lastShown = -1; lastAudio = -1; frozen = 0
         playStart = System.currentTimeMillis()
@@ -361,6 +390,8 @@ object Player {
     private fun onEndOrError(end: PlayEnd) {
         val r = req ?: return
         val error = end != PlayEnd.Ended
+        if (refuse()) return
+        if (!started) probeRefusal(r)
         // ExoPlayer klarar inte formatet. (En livesändning som redan gått bra kan ha skadats av ett nätavbrott: anslut om först.)
         if (end == PlayEnd.Unsupported && !(r.live && started && retries < 2) && toVlc("formatet stöds inte", unsupported = true)) return
         if (r.live) {
@@ -440,6 +471,7 @@ object Player {
 
     private fun reconnect() {
         val r = req ?: return
+        if (refuse()) return
         if (reconnecting) return
         retries++
         if (r.live && retries >= 3 && tryNextSource()) { retries = 0; return }
