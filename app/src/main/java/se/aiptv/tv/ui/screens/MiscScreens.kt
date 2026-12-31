@@ -593,6 +593,11 @@ fun SettingsScreen() {
         }
         item {
             Group("Uppspelning och sport") {
+                if (!Ui.desktop) {
+                    Choice("Spelare (test)", listOf("vlc" to "VLC", "exo" to "ExoPlayer, med VLC som reserv"), s.player) { v -> Store.edit { settings.player = v } }
+                    if (se.aiptv.tv.player.Player.starts.isNotEmpty())
+                        Text("Tid från tryck till bild, senast först: " + se.aiptv.tv.player.Player.starts.joinToString(" · "), fontSize = 12.sp, color = C.Faint)
+                }
                 Choice("Nästa avsnitt", listOf("on" to "Spela automatiskt", "off" to "Fråga inte"), if (s.autoNext) "on" else "off") { v -> Store.edit { settings.autoNext = v == "on" } }
                 Choice("Sändningar för det du följer", listOf("on" to "Bara svenska kanaler", "off" to "Alla länder"), if (s.sportSweOnly) "on" else "off") { v -> Store.edit { settings.sportSweOnly = v == "on" } }
                 Choice("Spoilerfritt läge", listOf("off" to "Av", "on" to "På – dölj resultat och tabeller"), if (s.spoilerFree) "on" else "off") { v -> Store.edit { settings.spoilerFree = v == "on" } }

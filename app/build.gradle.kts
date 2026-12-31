@@ -94,6 +94,12 @@ dependencies {
     implementation("androidx.tvprovider:tvprovider:1.0.0")
     // VLC-motorn: spelar allt, inkl. text-TV- och DVB-undertexter.
     implementation("org.videolan.android:libvlc-all:3.6.0")
+    // ExoPlayer (Media3): kan väljas som första spelare i Inställningar, med VLC som reserv.
+    // 1.9 är den senaste som går med compileSdk 35.
+    val media3 = "1.9.5"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
 
     // Enhetstester (körs av GitHub innan en ny version publiceras).
     testImplementation("junit:junit:4.13.2")

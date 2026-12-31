@@ -67,6 +67,7 @@ data class Settings(
     var subLangs: String = "sv,en",
     var liveCaching: Int = 1500,
     var multiConn: Boolean = true,
+    var player: String = "vlc",           // "exo" = ExoPlayer först med VLC som reserv (test, bara Android)
     var uaIdx: Int = 0,                    // vilken identitet (USER_AGENTS) servern godtar         // film/serier hämtas över flera anslutningar (snabbare över satellit)
     var autoNext: Boolean = true,
     var mergeDupes: Boolean = true,

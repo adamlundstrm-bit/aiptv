@@ -22,6 +22,7 @@ val sharedExcludes = listOf(
     "se/aiptv/tv/App.kt",
     "se/aiptv/tv/MainActivity.kt",
     "se/aiptv/tv/data/Services.kt",
+    "se/aiptv/tv/player/ExoEngine.kt",
     "se/aiptv/tv/ui/PlatformFont.kt",
 )
 

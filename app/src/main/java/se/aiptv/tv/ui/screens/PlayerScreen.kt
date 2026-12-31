@@ -80,7 +80,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.videolan.libvlc.util.VLCVideoLayout
+import se.aiptv.tv.player.VideoLayout
 import se.aiptv.tv.data.Channel
 import se.aiptv.tv.data.Dedupe
 import se.aiptv.tv.data.EpgItem
@@ -139,7 +139,7 @@ fun PlayerScreen(pip: Boolean) {
 
     // Video
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(factory = { ctx -> VLCVideoLayout(ctx).also { Player.attach(it) } }, modifier = Modifier.fillMaxSize())
+        AndroidView(factory = { ctx -> VideoLayout(ctx).also { Player.attach(it) } }, modifier = Modifier.fillMaxSize())
     }
     DisposableEffect(Unit) { onDispose { Player.detach() } }
     if (pip || r == null) return
@@ -374,7 +374,7 @@ fun PlayerScreen(pip: Boolean) {
                 .background(Color(0xF0141922)).padding(20.dp)) {
                 when (panel) {
                     Panel.Subs -> SubsPanel(panelFr) { panel = Panel.None }
-                    Panel.Audio -> OptionList("Ljudspår", Player.audioTracks().map { t -> Triple<String, Boolean, () -> Unit>(t.name, t.id == Player.currentAudio, { Player.chooseAudio(t); panel = Panel.None }) }, panelFr, "Inga ljudspår hittades än")
+                    Panel.Audio -> OptionList("Ljudspår", Player.audioTracks().map { t -> Triple<String, Boolean, () -> Unit>(t.name, t.id == Player.currentAudio, { Player.chooseAudio(t); panel = Panel.None }) } + vlcOption { panel = Panel.None }, panelFr, "Inga ljudspår hittades än")
                     Panel.Sleep -> OptionList("Sovtimer", listOf(0, 15, 30, 60, 90, 120).map { m ->
                         Triple<String, Boolean, () -> Unit>(if (m == 0) "Av" else "$m minuter", (m == 0 && SleepTimer.endsAt == 0L), { SleepTimer.set(m); panel = Panel.None })
                     }, panelFr, "")
@@ -403,6 +403,10 @@ private fun OptionList(title: String, options: List<Triple<String, Boolean, () -
     }
 }
 
+/** Testet av ExoPlayer: saknas text-TV-undertexter eller ljud kan man byta till VLC direkt. */
+private fun vlcOption(close: () -> Unit): List<Triple<String, Boolean, () -> Unit>> =
+    if (Player.canSwitchToVlc) listOf(Triple("Byt till VLC (fler text- och ljudformat)", false, { Player.switchToVlc(); close() })) else emptyList()
+
 @Composable
 private fun SubsPanel(fr: FocusRequester, close: () -> Unit) {
     val tracks = Player.subTracks()
@@ -413,6 +417,7 @@ private fun SubsPanel(fr: FocusRequester, close: () -> Unit) {
     opts += Triple("Visa texten tidigare (−0,1 s)", false, { Player.subDelay(-0.1) })
     opts += Triple("Visa texten senare (+0,1 s)", false, { Player.subDelay(0.1) })
     opts += Triple("Nollställ synk", false, { Player.subDelay(0.0, reset = true) })
+    opts += vlcOption(close)
     LazyColumn {
         item {
             OptionList("Undertexter", opts, fr, "")
@@ -591,11 +596,13 @@ private fun VodOverlay(r: PlayRequest, progressFr: FocusRequester, tabsOpen: Boo
                             item { OptPill("Av", cur < 0, { Player.chooseSub(null) }, fr = optFr, down = subDown) }
                             items(tracks) { t -> OptPill(niceTrackName(t.name), t.id == cur, { Player.chooseSub(t) }, down = subDown) }
                             if (tracks.isEmpty()) item { Text("Inga undertexter i strömmen", Modifier.padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted) }
+                            if (Player.canSwitchToVlc) item { OptPill("Byt till VLC", false, { Player.switchToVlc(); setTabs(false) }, down = subDown) }
                         }
                         else -> {
                             val tracks = Player.audioTracks(); val cur = Player.currentAudio
                             if (tracks.isEmpty()) item { Text("Inga ljudspår hittades än", Modifier.focusRequester(optFr).focusable().padding(horizontal = 10.dp, vertical = 11.dp), fontSize = 15.sp, color = C.Muted) }
                             itemsIndexed(tracks) { i, t -> OptPill(niceTrackName(t.name), t.id == cur, { Player.chooseAudio(t) }, fr = if (i == 0) optFr else null, down = progressFr) }
+                            if (Player.canSwitchToVlc) item { OptPill("Byt till VLC", false, { Player.switchToVlc(); setTabs(false) }, down = progressFr) }
                         }
                     }
                 }

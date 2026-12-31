@@ -44,10 +44,10 @@ class Media(@Suppress("UNUSED_PARAMETER") vlc: LibVLC, val uri: android.net.Uri)
 }
 
 class MediaPlayer(vlc: LibVLC) {
-    class Event(val type: Int, val buffering: Float = 0f, val timeChanged: Long = 0L, val lengthChanged: Long = 0L) {
+    class Event(val type: Int, val buffering: Float = 0f, val timeChanged: Long = 0L, val lengthChanged: Long = 0L, val voutCount: Int = 0) {
         companion object {
             const val Playing = 260; const val Paused = 261; const val EndReached = 265; const val EncounteredError = 266
-            const val Buffering = 259; const val ESAdded = 276; const val TimeChanged = 267; const val LengthChanged = 273
+            const val Buffering = 259; const val ESAdded = 276; const val TimeChanged = 267; const val LengthChanged = 273; const val Vout = 274
         }
     }
     class TrackDescription(val id: Int, val name: String?)

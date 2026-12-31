@@ -54,7 +54,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.viewinterop.AndroidView
-import org.videolan.libvlc.util.VLCVideoLayout
+import se.aiptv.tv.player.VideoLayout
 import se.aiptv.tv.ui.C
 import se.aiptv.tv.ui.Nav
 import se.aiptv.tv.ui.Route
@@ -212,14 +212,14 @@ private fun PreviewPanel(focused: Channel?) {
     val r = Player.req
     val showing = LivePreview.on && r != null && r.live && r.channel != null
     // Videon kopplas hit igen när man kommer tillbaka från helskärm (spelaren kopplar loss sin egen yta när den stängs).
-    val layout = remember { mutableStateOf<VLCVideoLayout?>(null) }
+    val layout = remember { mutableStateOf<VideoLayout?>(null) }
     val top = Nav.top
     LaunchedEffect(top, showing, layout.value) { if (top == null && showing) layout.value?.let { Player.attach(it) } }
     Column(Modifier.width(440.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp)).background(Color.Black)
             .clickable(enabled = showing && top == null) { LivePreview.full() }, contentAlignment = Alignment.Center) {
             if (showing) {
-                AndroidView(factory = { ctx -> VLCVideoLayout(ctx).also { layout.value = it } }, modifier = Modifier.fillMaxSize())
+                AndroidView(factory = { ctx -> VideoLayout(ctx).also { layout.value = it } }, modifier = Modifier.fillMaxSize())
                 when (Player.msg) {
                     Msg.Loading -> Text(Player.msgText.ifBlank { "Laddar…" }, color = C.Muted, fontSize = 13.sp)
                     Msg.Error, Msg.Info -> Text(Player.msgText, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
