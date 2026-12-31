@@ -20,6 +20,14 @@ object PlayDiag {
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
     }
 
+    /** En enda begäran: serverns HTTP-kod för adressen (följer omdirigeringar), -1 vid nätfel. */
+    suspend fun status(url: String): Int = withContext(Dispatchers.IO) {
+        try {
+            Net.client.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+                .newCall(Request.Builder().url(url).header("Range", "bytes=0-0").header("User-Agent", USER_AGENT).build()).execute().use { it.code }
+        } catch (_: Exception) { -1 }
+    }
+
     suspend fun describe(streamUrl: String): String = withContext(Dispatchers.IO) {
         val parts = ArrayList<String>()
         parts += "Ström: " + probe(streamUrl)
@@ -77,3 +85,6 @@ object PlayDiag {
         return t.replace(Regex("https?://\\S+"), "<adress>").take(120)
     }
 }
+
+/** Koder där servern uttryckligen nekar oss – fler försök gör bara saken värre. */
+internal fun isRefusal(code: Int) = code == 401 || code == 403 || code == 407 || code == 429 || code == 451 || code == 456 || code == 458 || code == 509

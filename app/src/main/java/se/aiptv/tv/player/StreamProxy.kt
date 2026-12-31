@@ -94,6 +94,7 @@ object StreamProxy {
 
     private class Session(val url: String, val start: Long, val endIncl: Long?, val ranged: Boolean, val head: Boolean, val out: OutputStream) {
         @Volatile var closed = false
+        @Volatile var refused = false
         val calls = ConcurrentHashMap.newKeySet<Call>()
 
         fun run() {
@@ -199,6 +200,8 @@ object StreamProxy {
                             // Nekad extra anslutning (kontots gräns, 403/429/503/509 …): kör med färre.
                             if (id > 0 || workers > 1) { workers = maxOf(1, minOf(workers - 1, id)); activeWorkers = workers; Log.i("Strömmen: servern nekade anslutning ${id + 1} (${r.code}), kör med $workers") }
                             if (id > 0) return null
+                            // Nekad av servern: försök inte igen (fler försök kan ge en längre spärr).
+                            if (isRefusal(r.code)) { refused = true; closed = true; return null }
                             throw IOException("Servern svarade ${r.code}")
                         }
                         val s = r.body!!.byteStream()
