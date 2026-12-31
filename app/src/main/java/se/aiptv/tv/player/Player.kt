@@ -235,7 +235,7 @@ object Player {
             m.release()
             mp.play()
         } catch (e: Exception) {
-            Log.e(e); setMsg(Msg.Error, "Det gick inte att starta uppspelningen.")
+            Log.e(e); fail("Det gick inte att starta uppspelningen.")
         }
     }
 
@@ -333,7 +333,7 @@ object Player {
         // Gick inte att starta via flera anslutningar: försök en gång direkt mot servern, som före StreamProxy.
         if (error && tryDirect()) return
         if (!started && tryNextUa()) return
-        if (error) { setMsg(Msg.Error, "Det gick inte att spela upp. Filen kan saknas på servern just nu."); return }
+        if (error) { fail("Det gick inte att spela upp. Filen kan saknas på servern just nu."); return }
         saveProgress(true, ended = true)
         onEnded?.invoke(r)
         if (r.next != null && Store.settings.autoNext) startCountdown(r.next) else setMsg(Msg.Finished, "Slut.")
@@ -403,7 +403,7 @@ object Player {
         retries++
         if (r.live && retries >= 3 && tryNextSource()) { retries = 0; return }
         if (retries > 8) {
-            setMsg(Msg.Error, "Strömmen bröts flera gånger i rad. Kanalen kan vara nere just nu.")
+            fail("Strömmen bröts flera gånger i rad. Kanalen kan vara nere just nu.")
             try { mp.stop() } catch (_: Exception) {}
             return
         }
@@ -426,7 +426,7 @@ object Player {
                     val limit = if (r.live && srcIdx + 1 < r.urls.size) 12_000 else 25_000
                     if (System.currentTimeMillis() - playStart > limit && msg != Msg.Error) {
                         if (r.live) { if (!tryNextSource()) reconnect() }
-                        else if (!resumeVod() && !tryDirect() && !tryNextUa()) setMsg(Msg.Error, "Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
+                        else if (!resumeVod() && !tryDirect() && !tryNextUa()) fail("Det tar ovanligt lång tid att starta. Servern kan vara överbelastad.")
                     }
                     continue
                 }
@@ -594,6 +594,18 @@ object Player {
 
     // ---------- Hjälp ----------
     private fun setMsg(m: Msg, t: String) { msg = m; msgText = t }
+
+    /** Visar felet och lägger sedan till vad servern faktiskt svarar (felsökning, utan inloggningsuppgifter). */
+    private fun fail(t: String) {
+        setMsg(Msg.Error, t)
+        val r = req ?: return
+        val src = r.urls.getOrNull(srcIdx) ?: r.urls.firstOrNull() ?: return
+        scope.launch {
+            val d = try { PlayDiag.describe(src) } catch (e: Exception) { e.javaClass.simpleName }
+            Log.i("Felsökning: $d")
+            if (req === r && msg == Msg.Error && msgText == t) msgText = "$t\n$d"
+        }
+    }
 
     fun showOsd(t: String) {
         osd = t
